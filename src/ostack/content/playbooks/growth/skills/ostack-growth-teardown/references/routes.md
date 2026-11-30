@@ -81,7 +81,6 @@ The news date filters (`found_at_from`) filter on when the event was found, not 
 | Ranked keywords with URL, position, volume | `seranking.google.domain.ranked_keywords` | `{"source":"us","domain":"TARGET","limit":1000,"order_field":"traffic","order_type":"desc"}` | Fixed, $0.0179 for up to 1,000 rows |
 | Ranked keywords, alternative, with monthly search history per keyword | `dataforseo.google.domain.ranked_keywords` | `{"target":"TARGET","location_code":2840,"language_code":"en","limit":200,"order_by":["ranked_serp_element.serp_item.etv,desc"]}` | Variable: $0.012 a call plus $0.00012 a row. 200 rows is about $0.036, 1,000 rows about $0.13. |
 | A buyer question asked to ChatGPT with web search | `cloro.ai-search.chatgpt.scrape` | `{"prompt":"QUESTION","country":"US","include":{"markdown":true}}` | Listed as variable at $0.0028 a call. Extra includes cost more, so ask for markdown only. |
-| Same, fixed price | `crawl4ai.ai-search.chatgpt.scrape` | `{"prompt":"QUESTION","country":"us"}` | Fixed, $0.0032 |
 | Same question to Google AI Mode (optional second engine) | `crawl4ai.google.serp.ai_mode` | `{"q":"QUESTION","deep":"0","gl":"us","hl":"en"}` | Fixed, $0.00015 |
 
 `order_field` on the first route and the `order_by` field name on the second are unverified. If either is rejected, drop it and sort in code. Use the second route only when you want `brand.csv` for the arithmetic: it is the one whose rows may carry monthly searches per keyword.
