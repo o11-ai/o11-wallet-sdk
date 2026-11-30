@@ -10,7 +10,7 @@ Contents: how to call · reading the table · site · stack, partners, news, fun
 o11 session-id > run_id.txt                   # once per teardown, so the bill can be totalled
 export O11_RUN_ID=$(cat run_id.txt)           # first line of every shell call; an export does not carry over
 o11 inspect '<id>'                            # inputs and the current price
-o11 quote '<id>' --input '<json>' --max-cost-micros <ceiling>   # the price of this exact request; fails without a ceiling
+o11 quote '<id>' --input '<json>' --max-cost-micros <ceiling>   # the price of this exact request
 o11 call '<id>' --input '<json>' -o raw/<step>-<name>-p<NN>.json --max-cost-micros <n>
 o11 run-status $(cat run_id.txt)              # total charged so far in this run; needs the id
 ```
@@ -24,7 +24,7 @@ o11 run-status $(cat run_id.txt)              # total charged so far in this run
 
 ## Reading the table
 
-- **Fixed** means inspect shows one price per call. **Variable** means the price depends on rows returned or on which provider answers. For a variable route the table gives the formula and an estimate, and you rely on `o11 quote` for the real number.
+- **Fixed** means inspect shows one price per call. **Variable** means the price depends on rows returned. For a variable route the table gives the formula and an estimate, and you rely on `o11 quote` for the real number.
 - `TARGET` is the bare domain (`example.com`). `BRAND` is the company name as written. `HANDLE` has no `@`.
 - No route here publishes a reviewed output contract. Field names quoted from a result are whatever the first real call returns. Read the saved JSON before you write a parser, and note in method notes any field you expected and did not get.
 - Country: the examples use the United States (`location_code` 2840, `language_code` `en`, `"US"`). Change all three together for another country.
@@ -36,9 +36,8 @@ o11 run-status $(cat run_id.txt)              # total charged so far in this run
 | List every URL | `crawl4ai.web.map` | `{"domain":"TARGET","max_urls":2000}` | Fixed, $0.00015 |
 | List every URL, alternative | `firecrawl#map` | `{"url":"https://TARGET","limit":2000}` | Fixed, $0.001 |
 | Read a page | `tinyfish.web.fetch` | `{"urls":["https://TARGET/pricing"],"format":"markdown","links":true}` | Free. Takes several URLs in one call. |
-| Read a page, alternative | `o11.web.extract` | `{"url":"https://TARGET/pricing"}` | Variable: each provider the route tries bills at its own price, a miss costs nothing. Quote it. |
-| Find founders or a page | `o11.web.search` | `{"q":"BRAND founder","limit":"10"}` | Variable, as above. Quote it. |
-| Search, fixed price | `bravesearch.web.search` | `{"q":"BRAND founder","count":10}` | Fixed, $0.005 |
+| Read a page, alternative | your pick from `o11 providers web.extract` | that tool's own fields | Quote it. |
+| Find founders or a page | `bravesearch.web.search` | `{"q":"BRAND founder","count":10}` | Fixed, $0.005 |
 
 ### Handles the site does not link
 
@@ -59,7 +58,7 @@ Write every handle tried and rejected in method notes, with the reason. A platfo
 | Tools, cheapest | `dataforseo#domain/domain-technologies` | `{"target":"TARGET"}` | Fixed, $0.012 |
 | Partners, customers, investors | `predictleads.companies.connections` | `{"limit":1000}` with `--path 'company_id_or_domain=TARGET'` | Fixed, $0.04. No alternative found. |
 | News events | `predictleads.companies.news_events` | `{"limit":1000}` with `--path 'company_id_or_domain=TARGET'` | Fixed, $0.04 |
-| News, alternative | `o11.companies.news` | `{"domain":"TARGET","limit":"50"}` | Variable. Quote it. |
+| News, alternative | your pick from `o11 providers companies.news` | that tool's own fields | Quote it. |
 | Funding rounds | `aviato.companies.funding_rounds` | `{"website":"TARGET","perPage":100,"page":0}` | Fixed, $0.01 |
 | Funding, alternative | `predictleads.companies.financing_events` | `{"limit":1000}` with `--path 'company_id_or_domain=TARGET'` | Fixed, $0.04 |
 
@@ -171,7 +170,7 @@ Pages that carry a loop anchor are read with `tinyfish.web.fetch`.
 | Job | Route | Input | Price |
 | --- | --- | --- | --- |
 | Open roles with first-seen and last-seen dates | `predictleads.companies.job_openings` | `{"limit":1000,"not_closed":true}` with `--path 'company_id_or_domain=TARGET'` | Fixed, $0.04 |
-| Alternative | `o11.companies.jobs.search` | `{"domain":"TARGET","limit":"100"}` | Variable. Quote it. |
+| Alternative | your pick from `o11 providers companies.jobs.search` | that tool's own fields | Quote it. |
 | Free fallback | `tinyfish.web.fetch` | the careers page URL from step 2 | Free. Gives no dates, so mark each role's date "not seen". |
 
 ## Creator mode

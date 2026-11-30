@@ -12,7 +12,7 @@ Keep people, not brands: a founder, operator or practitioner posting their own t
 announcement with no personal take does not. Read the whole post before ranking it: the full text, every slide, the
 linked article, and for video what is said and shown on screen (let it play and look at the start, middle and end).
 
-Rank every post you read:
+Rank every post you read. When a search returns more posts than you can read, the o11 skill's Judge rows guide shows how to label them first with one question per post, and you read the ones that pass:
 - **Best:** squarely in the niche, by a real person, fresh, with a real take and some traction (on X, about 20 likes or
   more). These get the follows, likes, comments, reposts and quotes first.
 - **Close:** by a real person, in or right next to the niche, but weaker on one or two counts: a small account or few

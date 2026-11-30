@@ -6,7 +6,7 @@ change: "Prices must be in the raw HTML AI crawlers get; no firewall or robots.t
 ---
 Read the site, do not guess at it. Start from `robots.txt`, the sitemap(s) and the home page, then follow internal links
 until every important page (product, pricing, every post and landing page) has been checked, up to about 500 pages.
-Use `o11 call o11.web.extract` for rendered pages, and the wallet's page audit and page speed tools for each template
+Use a `web.extract` tool for rendered pages, and the wallet's page audit and page speed tools for each template
 (home, a post, a landing page, pricing).
 
 Check, and record the URL and evidence for every problem:

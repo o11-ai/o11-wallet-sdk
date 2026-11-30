@@ -7,7 +7,7 @@ const providerInput = '[--input JSON|@FILE|@-]';
 const executionInput = `TOOL_ID ${providerInput}`;
 const commands = {
   sandbox: ['COMMAND [NAME|ID]', 'Run E2B (default), Boat and Vercel sandboxes through o11'],
-  login: ['[--server URL] [--email EMAIL | --code-stdin]', 'Connect a wallet'],
+  login: ['[--server URL] [--email EMAIL | --code-stdin | --mcp]', 'Connect a wallet'],
   logout: ['', 'End saved access'],
   doctor: ['', 'Check access and readiness'],
   setup: ['[--verify-mcp]', 'Check access and optionally MCP'],
@@ -28,10 +28,12 @@ const commands = {
   search: ['TASK', 'Rank tools where task search is enabled; otherwise use discover'],
   inspect: ['TOOL_ID [--detailed]', 'Get inputs and a call example'],
   quote: [executionInput, 'Estimate a call price'],
-  call: [`${executionInput} [-o NEW_FILE [--overwrite]]`, 'Run a tool'],
-  batch: ['TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN] [--run-max USD]', 'Run a route once per row of a list'],
+  providers: ['CAPABILITY | --query "WORDS" [--sort tool|price|hit_rate|speed]', 'Compare the provider tools for one job'],
+  call: [`${executionInput} [--hit RULE] [-o NEW_FILE [--overwrite]]`, 'Run a tool'],
+  first: ['--step TOOL_ID --input JSON [--hit RULE] [--step ...] | --steps FILE|JSON|-', 'Run your ordered list of tools and stop at the first hit'],
+  batch: ['TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN] [--run-max USD]', 'Run a tool once per row of a list'],
   invoke: ['--input FILE|- | JSON', 'Submit a full request with your own key and spending cap'],
-  status: ['ID [--wait [SECONDS]] [-o NEW_FILE [--overwrite]]', 'Show a call: inputs, state and output'],
+  status: ['ID [--wait [SECONDS]] [--hit RULE] [-o NEW_FILE [--overwrite]]', 'Show a call: inputs, state and output'],
   // Hidden alias for one release: receipts from 0.1.35 to 0.1.37 print o11 wait.
   wait: ['ID [--timeout MS] [-o NEW_FILE [--overwrite]]', 'No longer needed: call returns the result'],
   cancel: ['ID', 'Request cancellation'],
@@ -59,12 +61,12 @@ const commands = {
   '--version': ['', 'Show the installed version'],
 } as const;
 
-const quickCommands = ['login', 'discover', 'inspect', 'quote', 'call', 'status', 'session-id', 'run-status', 'history',
+const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'call', 'first', 'status', 'session-id', 'run-status', 'history',
   'sandbox', 'avatar', 'resources', 'connections'] as const;
 const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack'];
 const inputFlags = '  --query KEY=VALUE, --path KEY=VALUE, --header "NAME: VALUE"\n  --credential-mode customer --connection ID, --max-cost-micros N';
 const details: Partial<Record<keyof typeof commands, string>> = {
-  login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
+  login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --mcp signs in through an o11 MCP your agent already has: it prints a challenge for the MCP tool connect_cli;\n    --mcp --code CODE then connects for up to 24 hours, with no browser or email\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
   discover: `  --provider KEY, --cursor CURSOR, --limit N, --detailed\n  --providers lists provider keys for --provider.
   Compact results[] vs --detailed items[]: id and endpoint_id = id; usd_per_call = price.micros / 1000000
     (null for variable prices); price_text = price.priceText; name, provider and score match. works, samples, usable_rate, usable_samples
@@ -75,6 +77,42 @@ const details: Partial<Record<keyof typeof commands, string>> = {
   connections: '  -p, --provider PROVIDER  Only that provider\'s accounts. Pass an id to a tool or sandbox as --connection ID.',
   inspect: '  --detailed  Show the full tool contract.',
   quote: `${inputFlags}\n  Accepts the same provider input as call. Positional JSON and --input FILE|- also accept the legacy input envelope.`,
+  providers: `  One row per provider tool: price, whether a miss is billed, hit rate, median seconds, calls, days since the
+  last success, whether this card can run it, the fields it accepts, and hit: a ready rule for its answer. Paste
+  that rule after --hit, in single quotes when it is JSON.
+  o11 does not pick. Choose the tools and their order yourself, then run them with o11 first or o11 call --hit.
+  --query "WORDS" lists the capabilities that match; it cannot be combined with a capability.
+  --sort tool (default), price, hit_rate or speed.
+  Prints JSON; a terminal gets a table unless --json is passed.
+  Example: o11 providers people.email.find --sort price`,
+  first: `  You choose the tools and their order; o11 runs them in that order and stops at the first hit. Each step is an
+  ordinary call with its own tool ID and its own provider fields, billed and recorded on its own.
+  --step TOOL_ID  Starts a step. The call flags after it belong to that step: --input JSON|@FILE, --hit RULE,
+    --query, --path, --header, --max-cost-micros, --credential-mode, --connection, --allow-write, --accept-recurring.
+  --hit RULE  What a hit is for that step. o11 providers prints a ready rule for each tool. A rule is a field path
+    (people[0].id or [0].name: the field has a value), or JSON for a condition
+    {"path","equals","in","contains","minItems","exists"} or a list of them. For an email use
+    '{"path":"data.email","contains":"@"}', so a placeholder such as "not found" is a miss. Without --hit, any
+    succeeded call whose output o11 does not classify as empty or failed is a hit.
+  --steps FILE|JSON|-  The whole list as a JSON array, up to 10 steps: [{"tool":"ID","params":{},"hit":{"path":"data.email","contains":"@"}}].
+  --run-max USD caps the whole list, settled charges plus holds, under --run-id or O11_RUN_ID.
+  --idempotency-key KEY  One key for the list. Running the same list with it again replays finished steps
+    without a new charge. --wait SECONDS (default 600), --no-wait, --detailed for full step receipts.
+  Prints {exit, outcome, hitStep, hitValue, result, steps, notRun, billedMicros, key, runId}; one line per step goes
+  to stderr. hitValue is the value at the hit step's rule path, when that rule is one path or one condition:
+  o11 first ... | jq -r .hitValue. It is left out for a list of conditions, an exists:false rule and a value over
+  4 KB. result is the hit step's whole result. Over 16 KB it is saved instead, and outputFile.path is the file's
+  absolute path, with resultPreview inline.
+  Exit codes, with the JSON's exit field:
+    0  hit           A step hit; the list stopped there.
+    3  no_hit        Every step ran and missed.
+    2  pending       A step is still running or held for approval: run nextCommand.
+    2  stopped       The wallet ended the list early; stopped.reason says why. nextCommand is given when a retry helps.
+    2  step_failed, step_refused, step_not_run   A step failed, was refused or did not run, so the list has no answer.
+    1  A usage error before anything ran (stderr, no JSON).
+  Example: o11 first --step tomba.people.email.find --input '{"full_name":"Jane Doe","domain":"example.com"}' --hit '{"path":"data.email","contains":"@"}' \\
+    --step findymail.search.name --input '{"name":"Jane Doe","domain":"example.com"}' --hit '{"path":"contact.email","contains":"@"}' \\
+    --step blitzapi.people.email.find --input '{"person_linkedin_url":"https://www.linkedin.com/in/janedoe"}' --hit '{"path":"email","contains":"@"}'`,
   call: `  Group a task's calls: export O11_RUN_ID=$(o11 session-id), then o11 run-status totals them.
   --input JSON|@FILE|@-  Provider fields, flat: --input '{"per_page":5,"person_titles[]":["Founder"]}'.
     o11 puts each field in the query, path or body, as inspect's fields[].in shows. Do not nest them under queryParams or body.
@@ -84,15 +122,25 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   --wait SECONDS  Longest wait for the result (default 600). A provider answer already on its way can arrive later.
   --no-wait  Print the receipt at once. o11 status ID --wait picks the call up later.
   --idempotency-key KEY, --allow-write (tools inspect marks effect: write), --accept-recurring
+  --hit RULE  What a hit is. o11 providers prints a ready rule for each tool: a field path such as people[0].id, or
+    JSON such as '{"path":"data.email","contains":"@"}'. The receipt carries hit {hit, basis, reason} and, on a hit,
+    hitValue: the value at the rule's path (o11 call ... | jq -r .hitValue). hitValue is left out for a list of
+    conditions, an exists:false rule and a value over 4 KB.
+    Exit code 0 is a hit and 3 a call that succeeded and missed. Move on only after a miss:
+    o11 call A --hit RULE_A; [ $? -eq 3 ] && o11 call B --hit RULE_B. 2 is a call that failed or has not settled (--no-wait,
+    still running, held): nextCommand is o11 status ID --wait --hit RULE, which exits the same way. 1 is a usage error.
+  --run-max USD  Maximum for the whole run, settled charges plus holds. Pass the same --run-id (or O11_RUN_ID)
+    on every call that shares it.
   -o NEW_FILE saves the result and prints a short receipt. Add --detailed for the full receipt.
   -o refuses an existing file before submitting; --overwrite replaces it once the result is saved.
   Results over 16 KB are saved to a new o11-result-ID.json file, including with --detailed. The receipt shows a preview.
   If a call is stopped before it answers, do not call again: o11 history --since 10m finds it, then o11 status ID --wait.
   Example: o11 call crustdata.companies.identify --input '{"domains":["stripe.com"]}'`,
   batch: `  --rows  A CSV, JSON or JSONL file, or the ID of an earlier list call (its rows, such as a people.search result).
-  --map FIELD=COLUMN  The route field takes this row column; repeat for each field: --map email=work_email.
+  Runs one tool once per row. Any tool ID works.
+  --map FIELD=COLUMN  The tool's input field takes this row column; repeat for each field: --map email=work_email.
     Without --map every row field is sent. A row missing a mapped column is skipped, not charged.
-  --input JSON|@FILE  Fields every row shares, such as {"route":{"verify":true}}.
+  --input JSON|@FILE  Fields every row shares, sent with each row's own.
   --run-id UUID (or O11_RUN_ID) groups the calls; --run-max USD caps the whole run, settled charges plus holds.
     The batch stops when the run reaches it. Raise --run-max and run the same command again to go on.
     A list over 1,000 rows needs --run-max.
@@ -101,9 +149,9 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     Rows may be added, removed or reordered between runs; keep --map, --input and --max-cost-micros the same.
   The batch also stops when the balance or the card refuses a call. Those rows stay pending for the next run.
   --retry-failed  Send rows that ran and failed, or were cancelled, again under new keys, without the providers
-    a failed route already paid. Exit code 0 means every row succeeded or was skipped.
+    a failed call already paid. Exit code 0 means every row succeeded or was skipped.
   --concurrency 1-8 (default 1), --max-cost-micros N per call.
-  Example: o11 batch o11.people.email.find --rows LIST_CALL_ID --map linkedin_url=linkedin_url --run-max 1`,
+  Example: o11 batch tomba.people.email.find.linkedin --rows people.csv --map url=profile --run-max 0.50`,
   invoke: `  The request is JSON (inline, a file, or - for stdin) with these fields:
     toolId          Tool ID from o11 discover.
     idempotencyKey  Your key, 1-200 characters. Reuse it to retry the same call without paying twice.
@@ -120,13 +168,15 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   status: `  Works on running and finished calls: request shows the inputs (secrets redacted), state the progress,
   result the output once it finishes. Generated files are in result.media; fetch a ready one from its downloadUrl.
   --wait [SECONDS]  Wait for a running call to finish (default 600).
+  --hit RULE  Judge the call with your rule, as on call: the receipt carries hit and hitValue, and the exit code is
+    0 for a hit, 3 for a call that succeeded and missed, 2 while it has not settled or when it failed.
   --detailed with -o, --overwrite to replace an existing -o file
   Results over 16 KB are saved to a file, including with --detailed.`,
   wait: '  call returns the result, so wait is no longer needed and leaves in the next release.\n  It runs status ID --wait. --timeout MS defaults to 600000.',
   history: `  Lists running and finished calls, newest first. Pass a row's shortId or id to status.
   --limit 1-25 (default 10), --state STATE (queued, executing or waiting for running calls), --tool TOOL_ID, --run-id UUID, --input FILE|-
   --since 30m, 2h, 1d, or a timestamp such as 2026-01-01T00:00:00Z. Only calls from that time on.
-  --parent ID lists the calls one route or recipe made for you (its full id), which history otherwise leaves out.
+  --parent ID lists the calls another call made for you (its full id), which history otherwise leaves out.
   --cursor is the {"at","id"} value printed by the previous history command, not a page number.
   totals sums the listed calls; complete is false when another page remains.
   --limit above 25 lists 25 and says so; pass that cursor for more.
@@ -223,7 +273,8 @@ export function commandHelp(program: string, command: string | undefined, args: 
   const heading = `${program} [--profile PROFILE] [--card ID] COMMAND`;
   const rows = names.map(name => `  ${name.padEnd(all ? 19 : 11)} ${commands[name][1]}`);
   const footer = all ? `Use ${program} COMMAND --help for flags.` : `Use ${program} COMMAND --help for flags or ${program} --help --all for all commands.`;
-  return [heading, ...rows, footer].join('\n');
+  const start = `Start with ${program} providers CAPABILITY, then ${program} first (your list, stops at the first hit) or ${program} call --hit (one step at a time).`;
+  return [heading, ...rows, start, footer].join('\n');
 }
 
 export function inspectArguments(args: string[]) {

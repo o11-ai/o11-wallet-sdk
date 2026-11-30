@@ -2,15 +2,15 @@
 
 Asked by the ostack-setup skill when the seo playbook is enabled; their ids are `seo/<id>`. Each `## <id>` section is one topic. `Since` is the release that added it, so after an upgrade only new topics are asked. Releases may add sections, but never rename or remove an id.
 
-All of these are the team's: an owner or admin answers them once, and their files are team files (`o11 ostack files write <path>`). "Writes" names the file path. Read the site first (its home page, pricing, blog and sitemap with `o11 call o11.web.extract`) and suggest an answer to each question from what you found, so the user only confirms or corrects it.
+All of these are the team's: an owner or admin answers them once, and their files are team files (`o11 ostack files write <path>`). "Writes" names the file path. Read the site first (its home page, pricing, blog and sitemap with a `web.extract` tool) and suggest an answer to each question from what you found, so the user only confirms or corrects it.
 
 `Infer` says where the agent finds the answer itself before asking anyone (the ostack-setup skill's `references/first-run.md`); "Use the default" means never ask, and list it as an assumption. `Ask` is for when nothing can be inferred, or when someone wants to change the answer later.
 
 ## site
 Since: 0.9.2
 Ask: What is the site, who do you want to reach from search, which countries and languages do you serve, and which competitors show up when your buyers search?
-Infer: The site from what they said, the repo you are in, or their sign-in domain; audience, countries and languages from the site itself (copy, currency, pricing, customers); competitors from `o11.google.domain.ranked-keywords` overlap and the sites ranking for their main searches.
-Default: The domain the user names, its audience and market from the site itself, and competitors from `o11.google.domain.ranked-keywords` overlap and the search results for the product's category. Confirm them.
+Infer: The site from what they said, the repo you are in, or their sign-in domain; audience, countries and languages from the site itself (copy, currency, pricing, customers); competitors from `google.domain.ranked-keywords` overlap and the sites ranking for their main searches.
+Default: The domain the user names, its audience and market from the site itself, and competitors from ranked-keyword overlap and the search results for the product's category. Confirm them.
 Writes: `seo/site.md` with sections for the site (domain, product, the one action a visitor should take), who search should bring, markets (countries and languages), and competitors (domains).
 Check: Pull the top 10 keywords the site ranks for and the top 10 for one competitor, and show them side by side.
 

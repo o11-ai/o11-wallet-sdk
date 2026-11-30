@@ -53,9 +53,13 @@ export const kitSettingSchema = z.object({
 export type KitSetting = z.infer<typeof kitSettingSchema>;
 export type KitSettingValue = string | number | boolean;
 
-/** A workflow is one job the kit does, started from one of its skills. Extra keys stay for the kit's own tooling. */
+/**
+ * A workflow is one job the kit does, started from one of its skills. `title` is the job's short name on the kit page.
+ * Extra keys stay for the kit's own tooling.
+ */
 export const kitWorkflowSchema = z.looseObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  title: z.string().min(1).max(40).optional(),
   skill: z.string().regex(KIT_NAME),
   summary: z.string().max(300).default(""),
 });

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.64
+
+**New**
+- `o11 first` marks a step replayed when an earlier send of the same list made it, and prints what this send billed beside the total. A list sent again with the same `--idempotency-key` stays in its first run, so `--run-max` keeps covering it. `o11 providers` exits 2 for a capability that does not exist, and each row lists the fields a tool needs with one fixed value (`fixed`).
+- `o11 first` runs your own ordered list of tools and stops at the first hit. Each step has its own tool ID, its own provider fields and its own hit rule: `o11 first --step tomba.people.email.find --input '{"full_name":"Jane Doe","domain":"example.com"}' --hit '{"path":"data.email","contains":"@"}' --step findymail.search.name --input '{"name":"Jane Doe","domain":"example.com"}' --hit '{"path":"contact.email","contains":"@"}'`. `--steps FILE|JSON|-` takes the list as a JSON array. `--run-max USD` caps the whole list and `--idempotency-key KEY` lets the same list run again without paying twice. It prints `{exit, outcome, hitStep, hitValue, result, steps, notRun, billedMicros, key, runId}` and one line per step on stderr. `hitValue` is the value at the hit step's rule path, so `o11 first ... | jq -r .hitValue` reads the answer. A `result` over 16 KB is saved to a file and `outputFile.path` is its absolute path. Exit code 0 is a hit (`exit: "hit"`), 3 means every step ran and missed (`no_hit`), 2 means a step is still running or held (`pending`, with `nextCommand`) the wallet stopped the list (`stopped`), or a step failed, was refused or did not run (`step_failed`, `step_refused`, `step_not_run`), and 1 is a usage error.
+- `o11 call --hit RULE` says what a hit is for one call: a field path such as `people[0].id` or `[0].name`, or JSON such as `'{"path":"data.email","contains":"@"}'`. The receipt carries `hit: {hit, basis, reason}` and, on a hit, `hitValue`, the value at the rule's path. A call that succeeded and missed exits with code 3, so `o11 call A --hit RULE_A; [ $? -eq 3 ] && o11 call B --hit RULE_B` tries B only after a miss. A call that failed or has not settled (`--no-wait`, still running, held) exits 2; while it is still running its `nextCommand` is `o11 status ID --wait --hit RULE`, which judges the finished call with the same rule and exit codes. Without `--hit`, exit codes are unchanged. A wallet from before `hit` still works: the CLI judges the result itself.
+- `o11 call --run-max USD` caps the run a call belongs to, as `o11 batch --run-max` does. Pass the same `--run-id` (or `O11_RUN_ID`) on every call that shares the maximum.
+- `o11 providers CAPABILITY [--sort tool|price|hit_rate|speed]` lists every provider tool for one job with its price, whether a miss is billed, hit rate, median seconds, calls, last success, availability, accepted fields and `hit`, a ready rule to paste after `--hit`. `o11 providers --query "WORDS"` lists matching capabilities; a capability and `--query` together are refused. It prints JSON; a terminal gets a table.
+- SDK: `client.callFirst(request, { waitMs })`, `client.callFirstOnce(request)`, `client.providersFor({ capability, query, sort })`, and `hit` on `callTool` and `streamTool`. `callHit`, `callIsHit` and `callFirstToEnd` are exported.
+
+**Changed**
+- `o11 --help` starts from `providers`, `first` and `call --hit`. Older `o11.*` tool IDs still work but are no longer the starting point.
+- `o11 batch --help` describes running a tool once per row, with a provider tool as its example.
+- `inspect` on an `o11.*` route returns the route's own definition under `route` (its inputs, options, providers and price), from both `o11 inspect` and the SDK's `inspect()`.
+
+**Fixed**
+- `o11 quote TOOL_ID --input ...` no longer fails with "maximumMicros: expected string, received null" when neither the command nor the card sets a maximum.
+
+**Removed**
+- `o11.leads.from_topic` and the `judge` and `enrich` options no longer exist: a call that names one is refused like any unknown tool or option.
+- The `judge` progress step of a streamed call. Routes return rows and no longer score them, so a call never reports "checking results".
+
+## 0.1.63
+
+**New**
+- `o11 login --mcp` signs in through an o11 MCP your agent already has, with no browser or email. It saves a private secret and prints a challenge. The MCP tool `connect_cli` returns a one-use, 60-second code for it, and `o11 login --mcp --code CODE` connects. The key can run tools on one card for up to 24 hours, and ends when the MCP connection does. The connection needs **Sign in the o11 CLI** turned on. Working saved access is reused unless you pass `--reauth`.
+
+## 0.1.62
+
+**Changed**
+- `o11 mcp` sends the name and version of the agent that started it (`x-o11-mcp-client`) with each wallet request, so calls through the stdio bridge are counted under that agent instead of `o11-wallet-cli`. It is skipped when telemetry is off.
+
 ## 0.1.61
 
 **Fixed**

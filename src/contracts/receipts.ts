@@ -81,11 +81,17 @@ export const balanceSchema = z.object({
 });
 const discoveryMatchingSchema = z.object({ method: z.literal("capability_rewrite"), query: z.string() });
 
+const discoveryRoutesSchema = z.array(z.object({ endpoint_id: z.string(), name: z.string(), summary: z.string(), auto_route: z.boolean() })).optional();
+/** The judge tool, when the query asks to judge, score or label rows: a pointer beside the results, not one of them. */
+const discoverySuggestedSchema = z.array(z.object({ endpoint_id: z.string(), name: z.string(), summary: z.string() })).optional();
 export const compactDiscoverySchema = z.object({
   query: z.string(),
   count: z.number().int().nonnegative(),
   total_matches: z.number().int().nonnegative(),
   matching: discoveryMatchingSchema.optional(),
+  /** Only a wallet from before routes were deprecated sends this; kept so its answers still parse. */
+  routes: discoveryRoutesSchema,
+  suggested: discoverySuggestedSchema,
   results: z.array(z.object({
     endpoint_id: z.string(), name: z.string(), provider: z.string(), bulk: z.literal(true).optional(),
     usd_per_call: z.number().nonnegative().nullable(), price_text: z.string().nullable().optional(), no_key_needed: z.boolean(),
@@ -100,6 +106,8 @@ export const compactDiscoverySchema = z.object({
 });
 export const discoverySchema = z.object({
   // Optional: wallets before these fields still parse.
+  routes: discoveryRoutesSchema,
+  suggested: discoverySuggestedSchema,
   query: z.string().optional(),
   total_matches: z.number().int().nonnegative().optional(),
   fallback: z.literal("discover").optional(),

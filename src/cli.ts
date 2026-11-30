@@ -34,6 +34,8 @@ import { activeKeyProfile, keyArguments, manageKeys, selectDefaultCredentials, f
 import { fileReport, reportArguments, ReportSubmissionError } from './cli-report.js';
 import { batchArguments, runBatch } from './cli-batch.js';
 import { runStatusArguments } from './cli-run-status.js';
+import { firstArguments, runFirst } from './cli-first.js';
+import { providersArguments, providersTable } from './cli-providers.js';
 import { avatarArguments, executeAvatar } from './cli-avatar.js';
 import { rateArguments, sendRatings } from './cli-rate.js';
 
@@ -136,6 +138,10 @@ function validateArguments() {
     executionArguments(command, args);
   } else if (command === 'batch') {
     batchArguments(args);
+  } else if (command === 'first') {
+    firstArguments(args);
+  } else if (command === 'providers') {
+    providersArguments(args);
   } else if (command === 'avatar') {
     avatarArguments(args);
   } else if (command === 'create-api-key') {
@@ -494,14 +500,17 @@ try {
     await serveMcp(profile);
   } else if (command === 'login') {
     const emailCode = args.includes('--code-stdin') || args.includes('--email');
-    telemetry.loginStarted(args.includes('--key-stdin') ? 'key_stdin' : emailCode || manualBrowserLogin(args.includes('--no-browser')) ? 'no_browser' : 'browser');
+    const mcpCode = args.includes('--mcp');
+    telemetry.loginStarted(args.includes('--key-stdin') ? 'key_stdin' : emailCode || mcpCode || manualBrowserLogin(args.includes('--no-browser')) ? 'no_browser' : 'browser');
     if (emailCode) telemetry.loginAuth('email');
-    if (!args.includes('--key-stdin')) {
+    if (mcpCode || !args.includes('--key-stdin')) {
+      // Sign-in through a connected MCP also takes two commands (mcp-login.ts): --mcp, then --mcp --code.
       // Two-step email sign-in (email-code-login.ts): --email sends the code and exits; --code-stdin finishes it.
-      const connected = args.includes('--code-stdin')
+      const connected = mcpCode ? await (await import('./mcp-login.js')).mcpLogin(args, profile)
+        : args.includes('--code-stdin')
         ? await (await import('./email-code-login.js')).finishEmailCode(args, profile)
         : await browserLogin(args, profile, { auth: auth => telemetry.loginAuth(auth) });
-      if (!('code_sent' in connected)) {
+      if (!('code_sent' in connected) && !('mcp_sign_in' in connected)) {
         if (!connected.profile && !profile && !process.env.O11_TOOLS_PROFILE) await selectDefaultCredentials();
         // A reused login links too, once per profile and install (cli-install.ts), so earlier installs join the account.
         const saved = await readConfig(connected.profile ?? profile, { refresh: false }).catch(() => undefined);
@@ -602,7 +611,7 @@ try {
         const { id, detailed } = inspectArguments(args);
         const tool = await client.inspect(id);
         const invocation = namedInvocation ?? recoveryInvocation;
-        result = detailed ? tool : compactInspection(tool, { profile, cardId, invocation });
+        result = detailed ? tool : { ...compactInspection(tool, { profile, cardId, invocation }), ...("route" in tool ? { route: tool.route } : {}) };
         break;
       }
       case 'search': result = await client.searchTools(searchArguments(args)); break;
@@ -629,6 +638,24 @@ try {
         const executed = await runBatch(client, { ...batchArguments(args), ...(runId ? { runId } : {}), cwd: process.cwd(), walletOrigin });
         result = executed.result;
         process.exitCode = executed.exitCode;
+        break;
+      }
+      case 'first': {
+        const executed = await runFirst(client, args, { profile, cardId, runIdSupplied: Boolean(runId), invocation: namedInvocation ?? recoveryInvocation });
+        result = executed.result;
+        process.exitCode = executed.exitCode;
+        break;
+      }
+      case 'providers': {
+        const listed = await client.providersFor(providersArguments(args)).catch((error: unknown) => {
+          if (error instanceof ToolClientError && error.status === 404) throw new Error(`This wallet does not support ${program} providers yet. Use ${program} discover to find tools.`);
+          throw error;
+        });
+        // A terminal gets a table; a pipe, an agent or --json gets the JSON.
+        if (process.stdout.isTTY && !jsonOutput) { console.log(providersTable(listed)); sandboxPrinted = true; }
+        result = listed;
+        // A capability that does not exist is an error for scripts too, though the answer lists ones that match.
+        if (!listed.providers && /^No capability is named /.test(listed.note ?? "")) process.exitCode = 2;
         break;
       }
       case 'history': {

@@ -36,9 +36,9 @@ These hold in every mode.
 
 - **Seen or inferred.** Every finding is marked seen (a call result or an image shows it, with a link) or inferred (reasoned from seen findings, naming which). Something looked for and not found is "not seen". Never fill a gap with a guess.
 - **Public evidence only.** Use what anyone can see without signing in. Do not register, submit a form or message anyone, and do not use a login to the target's product, even one the user offers.
-- **Quote before the first call.** Before the first call of each route, inspect it and quote the exact request with `--max-cost-micros` (a quote fails without it). Add the quote to the running total, and call only if the total stays under the cap. Stop and ask before passing it.
-- **Free first.** Take a free route when one does the job, then the cheapest fixed-price one. A variable-price route always gets a fresh quote.
-- **One alternative, then move on.** A failed route gets one try on its alternative. If that fails, write "unavailable" for that check and continue. One failed check never stops the teardown.
+- **Quote before the first call.** Before the first call of each route, inspect it and quote the exact request. Add the quote to the running total, and call only if the total stays under the cap. Stop and ask before passing it.
+- **Quote variable prices.** A variable-price route always gets a fresh quote. Which route to use is your call: a free one that does the job is the usual start, then a fixed-price one.
+- **A failed check never stops the teardown.** A route's listed alternative is the next thing to try. When nothing works, write "unavailable" for that check and continue.
 - **Arithmetic in code.** Every number in the report comes from code output: counts, shares, growth, lift, ranks, the bill. Do none of it in your head.
 - **Date every count.** Followers, ads, keywords, posts and prices all carry the date they were read.
 - **Lift is observed, cause is inferred.** Say so next to every lift. Credit a cluster of moves as a cluster.

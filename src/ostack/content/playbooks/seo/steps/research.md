@@ -1,47 +1,43 @@
 ---
 summary: Where search data comes from, how to check it, and how to read it.
 used_by: [audit, growth, tracking]
-changed: 0.13.1
-change: "Named routes for AI answers (ChatGPT, Gemini, AI Mode, AI Overviews, Perplexity, LLM mentions), Bing and Search Console. A sanity check on every results page. Raw pulls are saved with dates and reused for 7 days."
+changed: 0.13.2
+change: "You choose the provider for each kind of data from o11 providers. The step lists the capabilities it reads, and the report names the tool used."
 ---
 Every number comes from a real call made in this run, a saved pull under 7 days old, or a dated report in the team's
 files, never from memory. Use the best and freshest data the wallet offers: when two sources disagree, say so and keep
 both; never average them.
 
-Data the wallet routes for you (o11 picks a provider and names it in the result):
+You choose the provider for each kind of data. `o11 providers <capability>` (`providers` over MCP) lists the tools that
+do it, each with its price, whether a miss is billed, hit rate and the fields it accepts. Name the tool you used in the
+report. The capabilities this playbook reads:
+- **Keywords:** `google.domain.ranked-keywords`, `google.keywords.volume`, `google.keywords.ideas`, `google.keywords.trends`.
+- **Results pages:** `google.serp.organic`, `bing.serp.organic`.
+- **Links:** `web.backlinks.summary`, `web.backlinks.list`, `web.url.metrics`.
+- **Pages, video and Perplexity:** `web.extract`, `web.map`, `video.transcript`, `ai-search.perplexity.answer`.
+
+Each call takes the provider's own fields, for example:
 
 ```bash
-o11 call o11.google.domain.ranked-keywords --input '{"target":"acme.com","country":"us","limit":200}'
-o11 call o11.google.keywords.volume --input '{"keywords":["expense software","ramp alternative"],"country":"us"}'
-o11 call o11.google.keywords.ideas --input '{"keyword":"month-end close","country":"us"}'
-o11 call o11.google.keywords.trends --input '{"keyword":"month-end close","country":"US"}'
-o11 call o11.google.serp.organic --input '{"q":"ramp alternative","country":"us","ai_overview":true}'
-o11 call o11.bing.serp.organic --input '{"q":"ramp alternative","country":"us"}'
-o11 call o11.web.backlinks.summary --input '{"target":"acme.com"}'
-o11 call o11.web.backlinks.list --input '{"target":"acme.com","limit":10}'
-o11 call o11.web.url.metrics --input '{"target":"acme.com"}'
-o11 call o11.ai-search.perplexity.answer --input '{"prompt":"What is the best expense software for a 50 person startup?"}'
-o11 call o11.web.extract --input '{"url":"https://acme.com/blog/close-checklist"}'
-o11 call o11.video.transcript --input '{"url":"https://www.youtube.com/watch?v=<id>"}'
+o11 call dataforseo.google.domain.ranked_keywords --input '{"target":"acme.com","location_code":2840,"language_code":"en","limit":200}'
 ```
 
 AI answers and other data by exact tool id. Run `o11 inspect <id>` first for its inputs and price:
-- **ChatGPT:** `dataforseo#ai/chatgpt-search`, or `cloro#chatgpt/ask` (the same scrape as `cloro.ai-search.chatgpt.scrape`).
-- **Gemini:** `cloro#gemini/ask` (the same as `cloro.ai-search.gemini.scrape`), or `dataforseo#ai/gemini-search`.
-- **Google AI Mode:** `crawl4ai.google.serp.ai_mode`, or `cloro#google/ai-mode` (the same as `cloro.google.serp.ai_mode`).
-- **Google AI Overview:** `o11.google.serp.organic` with `"ai_overview": true` returns its text and sources when Google
-  showed one. `serpapi#google/ai-overview` only works with a page token from a Google search made in the last minute.
+- **ChatGPT:** `dataforseo#ai/chatgpt-search`, or `cloro.ai-search.chatgpt.scrape`.
+- **Gemini:** `cloro.ai-search.gemini.scrape`, or `dataforseo#ai/gemini-search`.
+- **Google AI Mode:** `crawl4ai.google.serp.ai_mode`, or `cloro.google.serp.ai_mode`.
+- **Google AI Overview:** `crawl4ai.google.serp.organic` with `"source":"google"` returns its text and sources when
+  Google showed one. `serpapi#google/ai-overview` only works with a page token from a Google search made in the last minute.
 - **LLM mentions** (which brands, domains and pages AI answers name for a search): the
   `dataforseo.x.ai-optimization-llm-mentions-*` tools, such as `-search-mentions-live`, `-target-metrics-live`,
   `-top-mentioned-domains-live` and `-top-mentioned-pages-live`. About $0.10 a call.
 - **Fetch a page as a crawler, without JavaScript:** `litescrape.web.fetch.post` with `user_agent`, `"engine":"curl"`
   and `"respond_with":"html"`.
-- **A site's URLs:** `o11.web.map`, or `search1api#sitemap`.
-- **Full backlink lists** (`o11.web.backlinks.list` returns 10 rows at most): `dataforseo#backlinks/backlinks` or
+- **Full backlink lists:** `dataforseo#backlinks/backlinks` or
   `ahrefs#site-explorer/all-backlinks`, for the dofollow, placement and page traffic fields `links` filters on.
 
 For anything else, find the tool by what it does, inspect it, and call it: `o11 discover "domain organic competitors"`,
-then `o11 inspect <id>`. Search by capability, never by provider name, and prefer the result with the best usable rate.
+then `o11 inspect <id>`. The usable rate is a good first thing to compare.
 What to look for that way: organic competitors of a domain, a domain's top pages, keyword difficulty and search intent,
 referring domains, backlink gaps between domains, Copilot answers, page speed and Core Web Vitals, and an on-page audit
 of a URL. Flag any result you used that was bad (`o11 rate <id> not-useful --issue empty`). Never make up a tool id.

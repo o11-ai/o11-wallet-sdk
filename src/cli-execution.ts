@@ -5,13 +5,17 @@ import { defaultCallWaitMs, ToolClient, ToolClientError, type InvocationReceipt 
 import { callArguments, callProgress, callRequest } from './cli-call.js';
 import { mediaWaitState } from './invocation-wait.js';
 import { inlineResultBytes, largeResultNote, reserveOutputFile, resultPreview, saveLargeResult, spilledResult } from './cli-result-file.js';
+import { receiptHit, type HitRule } from './contracts/call-first.js';
+import { dollarsToMicros } from './cli-batch.js';
+import { hitRuleArgument, hitValue, noHitExitCode, usd } from './cli-hit.js';
 
 export type ExecutionCommand = 'call' | 'status' | 'wait';
-const usage = 'Use o11 call TOOL_ID [--input JSON|@FILE] or o11 status INVOCATION_ID [--wait [SECONDS]] [--output NEW_FILE]';
+const usage = 'Use o11 call TOOL_ID [--input JSON|@FILE] or o11 status INVOCATION_ID [--wait [SECONDS]] [--hit RULE] [--output NEW_FILE]';
 export function executionArguments(command: ExecutionCommand, values: string[]) {
   if (!values[0] || values[0].startsWith('-')) throw new Error(usage);
   const requestArguments = [values[0]];
   let timeoutMs: number | undefined, output: string | undefined, detailed = false, noWait = false, overwrite = false;
+  let hit: HitRule | undefined, runMaxMicros: string | undefined;
   for (let index = 1; index < values.length; index++) {
     const flag = values[index]!;
     if (command === 'call' && flag === '--no-wait') {
@@ -39,6 +43,10 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
     } else if (flag === '--overwrite') {
       if (overwrite) throw new Error('Supply --overwrite once');
       overwrite = true;
+    } else if (flag === '--hit' || command === 'call' && flag === '--run-max') {
+      if ((flag === '--hit' ? hit : runMaxMicros) !== undefined) throw new Error(`Supply ${flag} once`);
+      if (flag === '--hit') hit = hitRuleArgument(values[++index]);
+      else runMaxMicros = dollarsToMicros(values[++index]);
     } else {
       if (command !== 'call') throw new Error(usage);
       requestArguments.push(flag);
@@ -56,14 +64,14 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   if (overwrite && output === undefined) throw new Error('--overwrite applies to -o FILE');
   // A call waits for its result by default, like a plain HTTP request; --no-wait prints the queued receipt.
   const defaultWait = command === 'wait' || command === 'call' && !noWait ? defaultCallWaitMs : undefined;
-  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, detailed, overwrite };
+  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, detailed, overwrite, hit, runMaxMicros };
 }
 
 function unsuccessful(receipt: InvocationReceipt) {
   return ['failed', 'cancelled', 'unknown', 'awaiting_approval'].includes(receipt.state) || Boolean(receipt.resultOutcome) ||
     ['partial', 'failed'].includes(receipt.outputQuality?.status ?? '') || mediaWaitState(receipt.result) === 'action_required';
 }
-function settled(receipt: InvocationReceipt) {
+export function settled(receipt: InvocationReceipt) {
   return !['queued', 'executing', 'waiting'].includes(receipt.state) &&
     !(receipt.state === 'succeeded' && mediaWaitState(receipt.result) === 'pending');
 }
@@ -74,7 +82,8 @@ export function cliRecoveryCommand(args: string[], invocation: readonly string[]
 }
 /** runIdSupplied is false when this process made up its own run ID, so later calls cannot share it unless told. */
 type ExecutionContext = { profile?: string; cardId?: string; runId: string; runIdSupplied?: boolean; invocation?: readonly string[] };
-function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'runId'>, context: ExecutionContext, options: { timeoutMs?: number; output?: string; detailed?: boolean; overwrite?: boolean }) {
+function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'runId'>, context: ExecutionContext,
+  options: { timeoutMs?: number; output?: string; detailed?: boolean; overwrite?: boolean; hit?: HitRule }) {
   const cardId = reference.cardId ?? context.cardId;
   const runId = reference.runId ?? context.runId;
   return cliRecoveryCommand([...(context.profile ? ['--profile', context.profile] : []),
@@ -82,14 +91,16 @@ function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'run
     'status', reference.id, '--wait', ...(options.timeoutMs && options.timeoutMs > defaultCallWaitMs ? [String(Math.ceil(options.timeoutMs / 1000))] : []),
     ...(options.output ? ['--output', options.output, ...(options.overwrite ? ['--overwrite'] : [])] : []),
     ...(options.detailed ? ['--detailed'] : []),
+    // The rule travels with the command, so the picked-up call is judged the same way and exits 0 or 3.
+    ...(options.hit === undefined ? [] : ['--hit', typeof options.hit === 'string' ? options.hit : JSON.stringify(options.hit)]),
     ...(cardId ? ['--card', cardId] : []), '--run-id', runId], context.invocation);
 }
 /**
  * Running calls are checked again with the same ID. A call held for a person's approval gets the same command,
  * but only as its resume step: waiting before the approval would just return the held receipt again.
  */
-export function invocationFollowup(receipt: InvocationReceipt, context: ExecutionContext, output?: string, detailed?: boolean, overwrite?: boolean): Followup {
-  const command = () => resumeCommand(receipt, context, { output, detailed, overwrite });
+export function invocationFollowup(receipt: InvocationReceipt, context: ExecutionContext, output?: string, detailed?: boolean, overwrite?: boolean, hit?: HitRule): Followup {
+  const command = () => resumeCommand(receipt, context, { output, detailed, overwrite, hit });
   if (receipt.state === 'awaiting_approval') return { wait: { outcome: 'action_required', resumeCommand: command() } };
   return settled(receipt) ? {} : { nextCommand: command() };
 }
@@ -139,7 +150,12 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
   // A waited call re-attaches to the same call until it finishes. If the caller's shell kills it first, the progress
   // line names the call (o11 status ID --wait picks it up), and the key lets a rerun reuse it instead of paying again.
   const request = command === 'call' ? await callRequest(options.requestArguments) : undefined;
-  const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? crypto.randomUUID() };
+  // --run-max caps the whole run (settled charges plus holds), so the call names the run it belongs to.
+  if (options.runMaxMicros && context.runIdSupplied === false)
+    process.stderr.write(`o11: --run-max caps run ${client.runId}, which only this call uses. Pass --run-id ${client.runId} (or export O11_RUN_ID) on later calls to share the maximum.\n`);
+  const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? crypto.randomUUID(),
+    ...(options.hit === undefined ? {} : { hit: options.hit }),
+    ...(options.runMaxMicros ? { runMaxMicros: options.runMaxMicros, runId: client.runId } : {}) };
   const reservation = options.output ? await reserveOutputFile(options.output, options.overwrite) : undefined;
   const output = reservation?.handle;
   let saved = false, closed = false;
@@ -189,20 +205,31 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
     const nextCommand = outcome === 'timed_out' ? resume : undefined;
     const followup: Followup = outcome
       ? { wait: { outcome, ...(resume ? { resumeCommand: resume } : {}) }, ...(nextCommand ? { nextCommand } : {}) }
-      : receipt ? invocationFollowup(receipt, context, options.output, options.detailed, options.overwrite) : {};
+      : receipt ? invocationFollowup(receipt, context, options.output, options.detailed, options.overwrite, options.hit) : {};
     // First in the receipt so an agent sees it before the result: one run ID per task gives one total.
     const runHint = command === 'call' && context.runIdSupplied === false && reference.runId ? { runHint:
       `Group this task: export O11_RUN_ID=${reference.runId} (or pass --run-id ${reference.runId}) on later calls, then o11 run-status ${reference.runId} totals them.` } : {};
+    // --hit: the caller's rule decides a finished call. A succeeded call that misses exits with the no-hit code, so
+    // `o11 call A --hit x; [ $? -eq 3 ] && o11 call B --hit y` moves on after a miss only. A failed call exits 2, and so does one that has not
+    // settled (queued, running, held, or state unknown): it is neither a hit nor a miss yet, so B must not run.
+    const verdict = options.hit !== undefined && receipt && settled(receipt) ? receiptHit(receipt, options.hit) : undefined;
+    const decides = verdict && receipt?.state === 'succeeded' && (!outcome || outcome === 'completed') && mediaWaitState(receipt.result) !== 'action_required';
+    if (verdict) process.stderr.write(`o11: ${verdict.hit ? 'hit' : 'miss'} (${verdict.reason}), billed ${usd(receipt?.billedMicros)}\n`);
+    // hitValue: the value at the rule's path, so `o11 call ... --hit data.email | jq -r .hitValue` reads the answer.
+    const answer = verdict?.hit ? hitValue(receipt?.result, options.hit) : undefined;
+    const judged = { ...(verdict ? { hit: verdict } : {}), ...(answer === undefined ? {} : { hitValue: answer }) };
+    const lead = { ...runHint, ...judged };
     const shown = receipt ?? original;
     const visible = shown && shown.state === 'succeeded' && !options.detailed ? { ...shown, failure: undefined } : shown;
-    const result = { ...(shortId ? { shortId } : {}), ...runHint, ...(visible ?? { id }), ...(idempotencyKey ? { idempotencyKey } : {}), ...followup };
-    let exitCode = outcome && outcome !== 'completed' || receipt && unsuccessful(receipt) ? 2 : 0;
+    const result = { ...(shortId ? { shortId } : {}), ...runHint, ...(visible ?? { id }), ...judged, ...(idempotencyKey ? { idempotencyKey } : {}), ...followup };
+    let exitCode = decides ? (verdict.hit ? 0 : noHitExitCode)
+      : outcome && outcome !== 'completed' || receipt && unsuccessful(receipt) || options.hit !== undefined && !verdict ? 2 : 0;
     // A large result goes to a new file, including --detailed, so one read of stdout stays valid JSON.
     if (!options.output && receipt && settled(receipt) && receipt.result != null) {
       const file = await saveLargeResult(receipt.result, shortId ?? reference.id);
       if (file) {
         if (options.detailed) return { result: spilledResult(result, file, receipt.result), exitCode };
-        return { result: { ...(shortId ? { shortId } : {}), ...runHint,
+        return { result: { ...(shortId ? { shortId } : {}), ...lead,
           ...outputSummary(reference.id, receipt, idempotencyKey, followup, { path: file.path, saved: true }),
           resultBytes: file.bytes, resultPreview: resultPreview(receipt.result),
           note: largeResultNote(file.path, file.bytes) }, exitCode };
@@ -226,7 +253,7 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
       if (options.detailed && saved && payload != null && encoded && encoded.length > inlineResultBytes)
         return { result: spilledResult(printed, { path: options.output, bytes: Buffer.byteLength(JSON.stringify(payload, null, 2) + '\n') }, payload), exitCode };
       return { result: options.detailed ? printed
-        : { ...runHint, ...outputSummary(reference.id, receipt ?? original, idempotencyKey, followup, outputFile) }, exitCode };
+        : { ...lead, ...outputSummary(reference.id, receipt ?? original, idempotencyKey, followup, outputFile) }, exitCode };
     }
     return { result, exitCode };
   } finally {

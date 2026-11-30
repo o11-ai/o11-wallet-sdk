@@ -22,7 +22,7 @@ export type KitListing = {
   license: string;
   seller: KitSeller;
   skills: string[];
-  workflows: { id: string; skill: string; summary: string }[];
+  workflows: { id: string; title?: string; skill: string; summary: string }[];
   uses: KitUses;
   hasSettings: boolean;
   publishedAt: string;

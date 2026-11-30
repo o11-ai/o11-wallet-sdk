@@ -3,7 +3,7 @@ export const onboardingStarterPrompts = [
   {
     id: "find-contacts",
     title: "Find and enrich 5 leads",
-    prompt: "Based on my ICP, find 5 leads and use waterfall enrichment with Apollo, Hunter, and other providers to get their verified work emails.",
+    prompt: "Based on my ICP, find 5 leads, then try Apollo, Hunter and other providers in the order you choose until each has a verified work email.",
   },
   {
     id: "research-accounts",

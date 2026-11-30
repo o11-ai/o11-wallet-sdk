@@ -9,7 +9,7 @@ import { readConfig, profileTokenProvider } from './config.js';
 import { compactToolCallResult } from './cli-result-file.js';
 import { z } from 'zod';
 import { version } from '../package.json';
-import { telemetryHeaders } from './cli-telemetry-context.js';
+import { noteMcpClient, telemetryHeaders } from './cli-telemetry-context.js';
 
 const cardsCheckSchema = z.object({ items: z.array(z.object({ id: z.uuid() })) });
 
@@ -21,7 +21,13 @@ async function connectSavedMcp(profile?: string, signal?: AbortSignal) {
   const client = new Client({ name: 'o11-wallet-cli', version }, { versionNegotiation: { mode: 'legacy' } });
   // The transport invokes token() per request, including after CLI refreshes.
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
-    requestInit: { redirect: 'error', headers: { [cliVersionHeader]: version, ...telemetryHeaders() } },
+    requestInit: { redirect: 'error', headers: { [cliVersionHeader]: version } },
+    // Telemetry headers are read per request: under `o11 mcp` the agent's name is known only after it initializes.
+    fetch: (url, init) => {
+      const headers = new Headers(init?.headers);
+      for (const [name, value] of Object.entries(telemetryHeaders())) headers.set(name, value);
+      return fetch(url, { ...init, headers });
+    },
     authProvider: { token: () => tokens.getAccessToken() },
   });
   try { await client.connect(transport, { signal }); }
@@ -63,10 +69,12 @@ export async function serveMcp(profile?: string) {
       capabilities: { tools: {} }, instructions: client.getInstructions(),
     });
     server.server.setRequestHandler('tools/list', async ({ params }) => {
+      noteMcpClient(server.server.getClientVersion());
       try { return await client.listTools(params); }
       catch { throw new Error('Wallet tools could not be listed. Run doctor; no browser was opened.'); }
     });
     server.server.setRequestHandler('tools/call', async ({ params }, context) => {
+      noteMcpClient(server.server.getClientVersion());
       try { return await compactToolCallResult(await client.callTool(params, { signal: context.mcpReq.signal }), params.name); }
       catch { throw new Error('Wallet request failed. Check saved access or the existing invocation before retrying.'); }
     });

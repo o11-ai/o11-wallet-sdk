@@ -71,7 +71,7 @@ type ClientParts = {
 
 /**
  * ToolClient.streamTool: like callTool, but the wallet pushes the call's progress (accepted, plan, each provider
- * attempt, judge) to onEvent as it happens and ends the same response with the final receipt. A dropped stream
+ * attempt) to onEvent as it happens and ends the same response with the final receipt. A dropped stream
  * reconnects to the same call with its last event id, so nothing is missed and nothing polls. A wallet that does not
  * stream answers with the plain receipt; a still-running one is then read until it finishes.
  */

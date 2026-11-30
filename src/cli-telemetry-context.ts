@@ -15,9 +15,18 @@ export function useInstallId(id: string | undefined) {
   installId = id;
 }
 
-/** `x-o11-install-id` for a wallet request, or nothing when telemetry is off. */
+export const mcpClientHeader = "x-o11-mcp-client";
+let mcpClient: string | undefined;
+/** The agent that started `o11 mcp` (its initialize clientInfo), kept only when telemetry is on. */
+export function noteMcpClient(client: { name: string; version: string } | undefined) {
+  if (!enabled || !client) return;
+  const name = client.name.replace(/[^A-Za-z0-9 ._@()-]/g, "").slice(0, 100), version = client.version.replace(/[^A-Za-z0-9._+-]/g, "").slice(0, 50);
+  mcpClient = name ? (version ? `${name}/${version}` : name) : undefined;
+}
+
+/** `x-o11-install-id` (and, under `o11 mcp`, the agent's name) for a wallet request, or nothing when telemetry is off. */
 export function telemetryHeaders(): Record<string, string> {
-  return installId ? { [installIdHeader]: installId } : {};
+  return { ...(installId ? { [installIdHeader]: installId } : {}), ...(mcpClient ? { [mcpClientHeader]: mcpClient } : {}) };
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

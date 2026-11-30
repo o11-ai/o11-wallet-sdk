@@ -22,7 +22,8 @@ export const emailPattern = "^[^@\\s]+@[^@\\s]+$";
  * Placeholders a provider writes into the hit field instead of omitting it. QuickEnrich answers a miss with
  * HTTP 200 "Employee fetched" and `email: "N/A"` (recorded 2026-11-07). Compared after trim, case-insensitive.
  */
-export const missPlaceholders = ["n/a", "", "null", "not found"] as const;
+/** Text a provider puts in the answer field to say "nothing". A hit rule and the hit-rate figures read the same list (call-first.ts). */
+export const missPlaceholders = ["n/a", "", "null", "none", "-", "no-results-found", "not found"] as const;
 export const recordOutputContracts: readonly RecordOutputContract[] = [
   { toolIds: catalogToolIds("trykitt", "trykitt.people.email.find"), hit: { path: ["email"], kind: "email" },
     misses: [{ path: ["email"], equals: "no-results-found" }], sourceUrl: "https://trykitt.ai/pricing" },

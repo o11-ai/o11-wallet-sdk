@@ -63,6 +63,22 @@ export function keyStdinOptions(args: string[]) {
 export function keyStdinServer(args: string[]) {
   return keyStdinOptions(args).origin;
 }
+/** The profile's saved access, when it still works for this wallet and resource. Runs inside the caller's login lock. */
+export async function reuseSavedLogin(profile: string | undefined, origin: string, resource: string) {
+  const saved = await lstat(join(credentialDirectory(profile), 'access.json')).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!saved) return undefined;
+  const config = await readConfig(profile);
+  if (walletOrigin(config.baseUrl) !== origin || (config.resource ?? `${origin}/mcp`) !== resource) return undefined;
+  try {
+    await new ToolClient(config).cards();
+    return { connected: true, reused: true, server: origin, ...(profile ? { profile } : {}) };
+  } catch (error) {
+    if (!(error instanceof ToolClientError && error.status === 401)) throw error;
+  }
+}
 /** How sign-in reaches the person: an approval page opened here, or a link they open themselves (SSH, CI, no display). */
 export function manualBrowserLogin(noBrowser: boolean) {
   return noBrowser || !!(process.env.SSH_CONNECTION || process.env.SSH_CLIENT || process.env.SSH_TTY || process.env.CI || process.env.CODESPACES || process.env.REMOTE_CONTAINERS)
@@ -79,23 +95,8 @@ export async function browserLogin(args: string[], profile?: string, observe: { 
   const usage = `o11${selectedProfile ? ` --profile ${selectedProfile}` : ""}`;
   const resource = cardAccessUrl(origin, flags["--card"], flags["--name"]);
   return withLoginLock(selectedProfile, async signal => {
-    if (!reauth) {
-      const saved = await lstat(join(credentialDirectory(selectedProfile), 'access.json')).catch((error: unknown) => {
-        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
-        throw error;
-      });
-      if (saved) {
-        const config = await readConfig(selectedProfile);
-        if (walletOrigin(config.baseUrl) === origin && (config.resource ?? `${origin}/mcp`) === resource) {
-          try {
-            await new ToolClient(config).cards();
-            return { connected: true, reused: true, server: origin, ...(selectedProfile ? { profile: selectedProfile } : {}) };
-          } catch (error) {
-            if (!(error instanceof ToolClientError && error.status === 401)) throw error;
-          }
-        }
-      }
-    }
+    const reused = reauth ? undefined : await reuseSavedLogin(selectedProfile, origin, resource);
+    if (reused) return reused;
     // --email is the two-step sign-in an agent drives: send the code now, then login --code-stdin (email-code-login.ts).
     if (flags["--email"]) return startEmailCode({ origin, resource, flags, email: flags["--email"], home: profile, signal });
     const manualBrowser = manualBrowserLogin(noBrowser);

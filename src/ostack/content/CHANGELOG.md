@@ -2,6 +2,11 @@
 
 `o11 ostack setup status` shows the sections newer than the version a person last reviewed, so the agent can say what changed. Keep each entry to what a user would notice.
 
+## 0.13.2
+- Your agent picks the provider for each lookup. It sees the providers for a job side by side (price, whether a miss is billed, hit rate, speed), sets its own fallback order and stops at the first real answer. A provider your files name stays fixed.
+- An email lookup counts as found only when the answer holds an address.
+- The teardown's route order (free first, one retry on the alternative) and the two image models for a new character are defaults your agent can change, and it says when it does.
+
 ## 0.13.1
 - SEO pages pass hard checks before they ship. Every piece gets an intent lock first (the format the top results reward), opens with the answer in its first 40 words, and passes a banned-phrase check with 0 hits. Comparison pages carry a verdict up top, sourced facts about the competitor, where they win, pricing at 1, 5 and 25 seats with the date checked, switching steps and switching reasons from recent reviews.
 - A new `proof` step keeps your facts, prices and first-hand proof in one place. When a price or fact changes, every page that uses it is updated in one change, and each growth run checks new commits for stale facts. Missing proof is marked and asked about, never invented.

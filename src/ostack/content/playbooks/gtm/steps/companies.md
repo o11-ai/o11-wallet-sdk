@@ -9,7 +9,7 @@ A company is worked a few people at a time, not one person and done. Everything 
 ## The defaults
 - **At once:** at most `per_company` people at one company are being contacted at the same time (2 unless the settings say otherwise).
 - **Most per company:** 20 people. After that the company is done.
-- **Order:** best fit first. Rank people by how close their title is to the buyer the qualify file describes; where it lists titles, in that order. Ties go to the more senior person.
+- **Order:** best fit first. Rank people by how close their title is to the buyer the qualify file describes; where it lists titles, in that order. Ties go to the more senior person. For a long list, the o11 skill's Judge rows guide shows how to score titles.
 - **No wait:** a person stops counting toward "at once" as soon as their last follow-up has gone out without a reply (or follow-ups are off for their audience and their first message went out). The next person starts on the next outbound run. The follow-ups run never starts new people.
 
 ## Who counts as open
@@ -27,7 +27,7 @@ When find takes a company, search for the people there who fit, once, ranked as 
 ## Starting the next person
 On each outbound run, before taking new companies, check every `working` company you own:
 1. Count the open people. If fewer than `per_company`, and `o11_people_tried` is under the most per company, it has a free place.
-2. Take the next `queued` person by rank. Check they are still at the company and in that role (`o11.linkedin.user.profile`), and find their email the way find does. If either fails, mark them `disqualified` with the reason and take the next one.
+2. Take the next `queued` person by rank. Check they are still at the company and in that role (a `linkedin.user.profile` tool), and find their email the way find does. If either fails, mark them `disqualified` with the reason and take the next one.
 3. Set them `new`. They go through qualify (the company verdict carries over; only the person is checked), research, write and send like anyone else.
 4. With nobody queued, search the company again once for people not yet in the record tool. Still nobody: set the company `done`.
 

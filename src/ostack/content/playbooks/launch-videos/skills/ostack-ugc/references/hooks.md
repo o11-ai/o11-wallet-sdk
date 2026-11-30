@@ -149,10 +149,11 @@ The rubric is a working rule and is untested here: no hook scored this way has b
 
 No public route scores hooks or predicts reach. Searches of the catalog on 14 November 2026 for hook scoring and virality prediction returned nothing built for it.
 
-One general judging route can apply the rubric: `typesafe#systemone`. It takes a `state` (the content to judge, a string or an object) and a `questions` map. Each question has a `type` of `noul` (yes or no, returned as a probability), `choice` (one of your options) or `score` (rated on 2-10 ordered levels you write in `criteria`), plus `instructions`. All questions are judged against the same state in one call. The listed price is $0.042 per million tokens, so scoring ten hooks costs well under a cent. Nobody has run it.
+One general judge tool can apply the rubric: `typesafe#systemone`. It takes a `model` (send `jev-1.13.0`), a `state` (the content to judge, a string or an object) and a `questions` map. Each question has a `type` of `noul` (yes or no, returned as a probability), `choice` (one of your options) or `score` (rated on 2-10 ordered levels you write in `criteria`), plus `instructions`. All questions are judged against the same state in one call. The listed price is $0.042 per million tokens, so scoring ten hooks costs well under a cent.
 
 ```json
 {
+  "model": "jev-1.13.0",
   "state": { "product": "<one line>", "takeSeconds": 12, "hook": "<the hook>" },
   "questions": {
     "stopsScroll": { "type": "score", "instructions": "Do the first 11 words give a viewer a reason to keep watching?", "criteria": ["Greeting, brand name or scene-setting", "The point arrives after the opening", "A claim or problem in the opening words"] },

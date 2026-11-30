@@ -1,10 +1,15 @@
 /**
- * The oldest o11 CLI this wallet serves. The setup skill states it, and the API refuses an older CLI with update
- * steps. The CLI names itself in `cliVersionHeader` on every request; a client without the header is not a CLI.
+ * The oldest o11 CLI this wallet serves: the API refuses an older CLI with update steps. The CLI names itself in
+ * `cliVersionHeader` on every request; a client without the header is not a CLI. Raise it only after the newer CLI is
+ * published where `o11 update` reads it, or the CLIs it refuses have nothing to update to.
  */
 export const minimumCliVersion = "0.1.33";
-/** The oldest CLI the Ostack setup skills accept: 0.1.37 added the launch-videos playbook. Not an API gate. */
-export const ostackMinimumCliVersion = "0.1.37";
+/**
+ * The oldest CLI the setup skill and the Ostack skills accept: 0.1.64 added `providers`, `first` and `call --hit`,
+ * which they teach. Not an API gate: the skill tells the agent to update an older CLI.
+ */
+export const skillMinimumCliVersion = "0.1.64";
+export const ostackMinimumCliVersion = skillMinimumCliVersion;
 export const cliVersionHeader = "x-o11-cli-version";
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;

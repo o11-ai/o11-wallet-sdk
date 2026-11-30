@@ -15,7 +15,7 @@ When someone asks for a UGC video, answer before running anything, in a few shor
 
 - **What you can make:** a presenter who says a hook, the product shown with a voiceover, and a close; text over footage with no speech; or a remake of a video they point at, scored against it.
 - **What you need from them:** the product in one line and who it is for; a reference video, or the niche to search for what is trending; any recording of the product they have; and a spending limit and which card of their o11 wallet to use (you quote before each paid step, the trending search included).
-- **Where you will stop for them:** which reference or pattern, which presenter look, which character frame, which hooks, and a voice when they have none. You show options side by side with prices and they choose. The character frame always comes from two image models, shown together. Other model comparisons run when they ask, one more stop each.
+- **Where you will stop for them:** which reference or pattern, which presenter look, which character frame, which hooks, and a voice when they have none. You show options side by side with prices and they choose. By default the character frame comes from two image models, shown together. Other model comparisons run when they ask, one more stop each.
 
 Then ask only the first question they have not already answered. Take what they said at face value: "my budgeting app" names the product, so ask who it is for; "what is going viral on TikTok" names the platform, so the niche is the product's. Ask the rest as the steps need them, never as one long form.
 

@@ -39,7 +39,7 @@ anything it says about the team that is wrong. A wrong fact means the page that 
 on 6 questions is worth more than six pages cited once). Give each one an action for growth:
 - **A list or roundup page:** pitch to be listed (`links`).
 - **A Reddit or forum thread:** draft a specific, disclosed reply for the team to post; never post it.
-- **A YouTube video:** pitch the creator (`o11.video.transcript` finds the moment worth pitching).
+- **A YouTube video:** pitch the creator (a `video.transcript` tool finds the moment to pitch).
 - **A competitor's page:** plan a comparison or alternatives page (`topics`).
 - **The team's own page:** keep its facts current (`proof`).
 - **Another product's docs or integrations page:** plan an integration page or ask to be listed there.

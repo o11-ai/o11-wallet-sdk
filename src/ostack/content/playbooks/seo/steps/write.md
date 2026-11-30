@@ -5,7 +5,7 @@ changed: 0.13.1
 change: "The answer goes in the first 40 words. Every paragraph passes the competitor-swap test. A banned-phrase check must find 0 hits. Comparison pages need sourced competitor facts, where they win, a verdict up top, pricing math, switching steps and switching reasons from recent reviews."
 ---
 Read the team's `voice.md` and `seo/write.md`, the piece's intent lock, its proof cards (`proof`), the top 5 results
-for the search (`o11 call o11.web.extract` on each), and what AI assistants answer for it. Then write the page that is
+for the search (a `web.extract` tool reads each), and what AI assistants answer for it. Then write the page that is
 plainly better for the person searching: more specific, more current and easier to act on, in the format the intent
 lock names. Never rewrite a competitor's page in other words.
 

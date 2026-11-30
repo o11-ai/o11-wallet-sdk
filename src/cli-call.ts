@@ -19,7 +19,7 @@ function queryValue(value: string): NonNullable<Json>[string] {
   catch { return value; }
 }
 
-function looksLikeInlineJson(value: string) {
+export function looksLikeInlineJson(value: string) {
   const trimmed = value.trim();
   return /^[\[{"]/.test(trimmed) || /^(true|false|null|-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?)$/.test(trimmed);
 }
@@ -102,7 +102,7 @@ export function callArguments(values: string[], operation: Operation = 'call') {
   return { request: parseRequest(request), data, legacy, explicitCredential: seen.has('--credential-mode') };
 }
 
-async function readInput(data: string, operation: Operation, fromFile = true): Promise<CallRequest['params']> {
+export async function readInput(data: string, operation: Operation, fromFile = true): Promise<CallRequest['params']> {
   let raw: string;
   try {
     raw = fromFile && data === '@-' ? await Bun.stdin.text()
@@ -259,7 +259,6 @@ export function callProgress(tool: string, runId: string, idempotencyKey: string
         const who = clean(data.provider ?? data.tool ?? 'provider');
         step = data.status === 'started' ? `trying ${who}` : `${who} ${clean(data.outcome ?? 'done')}`;
       } else if (event.event === 'stage' && data.stage) step = clean(data.stage).replaceAll('_', ' ');
-      else if (event.event === 'judge') step = `checking results (${clean(data.judged ?? 0)} done)`;
     },
     stop() {
       clearInterval(live);

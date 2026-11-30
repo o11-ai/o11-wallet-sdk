@@ -20,8 +20,8 @@ export function fundingLinks(response: unknown, walletOrigin: string | undefined
 /** The next step for a 402 or a card limit, with the link to share with the person who can act on it. */
 export function fundingNextStep(response: unknown, cli: string, walletOrigin: string | undefined) {
   const { addFundsUrl, dashboardUrl } = fundingLinks(response, walletOrigin);
-  // The topup link comes back to the wallet signed in after payment; the billing page asks the person to sign in first.
-  if (addFundsUrl) return `Run ${cli} topup AMOUNT (USD) --no-open --no-wait for a payment link to share: after paying it opens the wallet signed in. Or add funds at ${addFundsUrl}. Then retry.`;
+  // The topup link can be paid without signing in; the billing page asks the person to sign in first.
+  if (addFundsUrl) return `Run ${cli} topup AMOUNT (USD) --no-open --no-wait for a payment link to share: it can be paid without signing in. Or add funds at ${addFundsUrl}. Then retry.`;
   if (dashboardUrl) return `A person can raise this card's limit at ${dashboardUrl}. Then retry.`;
   return undefined;
 }

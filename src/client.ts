@@ -28,6 +28,11 @@ import { serializedTokenProvider, TokenNotRenewableError, type AccessTokenProvid
 import { sandboxRelayDownload } from "./client-sandbox-download.js";
 import { lostSubmission, streamToolCall, type StreamToolOptions } from "./call-streamed.js";
 import { noteWalletResponse, telemetryHeaders } from "./cli-telemetry-context.js";
+import { callHit, receiptHit, callFirstSchema, callFirstResultSchema, hitRuleSchema, providersSchema, providersResultSchema,
+  type CallFirstResult, type HitRule, type ProvidersResult } from "./contracts/call-first.js";
+import { callFirstToEnd, type CallFirstOptions, type CallFirstRequest } from "./call-first.js";
+export { callFirstToEnd, type CallFirstClient, type CallFirstOptions, type CallFirstRequest } from "./call-first.js";
+export { callHit, callIsHit, type CallFirstResult, type HitRule, type ProvidersResult } from "./contracts/call-first.js";
 export { streamCall, CallStreamError, type CallStreamEvent, type CallStreamOptions } from "./call-stream.js";
 export { serializedTokenProvider, type AccessTokenProvider } from "./token-provider.js";
 import {
@@ -55,7 +60,9 @@ export const quoteRouteSchema = z.looseObject({
 });
 export type QuoteRoute = z.infer<typeof quoteRouteSchema>;
 
-export type ToolCallOptions = z.input<typeof publicOperationSchemas.call>;
+/** hit: what counts as a hit for this call (a field path, a condition, or a list). The receipt then carries `hit`. */
+export type ToolCallOptions = z.input<typeof publicOperationSchemas.call> & { hit?: HitRule };
+export type HitVerdict = ReturnType<typeof callHit>;
 /** How long callTool and o11 call wait for a result by default. */
 export const defaultCallWaitMs = 600_000;
 /** waitMs: 0 answers at once; reattach: false stops after the first answer; onPending sees a running call's receipt. */
@@ -66,8 +73,30 @@ export class SandboxRequestError extends Error {
     this.name = 'SandboxRequestError';
   }
 }
+const running = (receipt: InvocationReceipt) => ['queued', 'executing', 'waiting'].includes(receipt.state) ||
+  receipt.state === 'succeeded' && mediaWaitState(receipt.result) === 'pending';
+/** A finished call sent with a hit rule carries the verdict, computed with the wallet's own rule code. */
+function judged<T extends InvocationReceipt>(receipt: T, hit: HitRule | undefined): T & { hit?: HitVerdict } {
+  // receiptHit answers nothing while the call can still finish (queued, running, held, unknown): no verdict yet.
+  const verdict = running(receipt) ? undefined : receiptHit(receipt, hit);
+  return verdict ? { ...receipt, hit: verdict } : receipt;
+}
+const inputRefusal = z.object({ issues: z.array(z.object({ message: z.string() })) });
+/**
+ * A wallet from before `hit` refuses it by name ("Remove unrecognized field: hit") before anything runs; the call is
+ * then sent without it and judged here. Any other 400 is about the caller's own input and is not sent twice.
+ */
+function refusesHit(error: unknown) {
+  const cause = error instanceof ToolCallError ? error.cause : error;
+  if (!(cause instanceof ToolClientError) || cause.status !== 400) return false;
+  const parsed = inputRefusal.safeParse(cause.response);
+  return parsed.success && parsed.data.issues.some(issue => /unrecognized fields?:/i.test(issue.message)
+    && issue.message.slice(issue.message.indexOf(':') + 1).split(',').some(name => name.trim() === 'hit'));
+}
 export class ToolClient {
   readonly runId: string;
+  /** Whether the caller named `runId`, or it was generated for this client. */
+  private runChosen: boolean;
   private readonly baseUrl: URL;
   private readonly tokenProvider?: AccessTokenProvider;
   constructor(
@@ -84,6 +113,7 @@ export class ToolClient {
     },
   ) {
     this.runId = z.uuid().parse(options.runId ?? crypto.randomUUID());
+    this.runChosen = options.runId !== undefined;
     this.baseUrl = new URL(options.baseUrl);
     if (!options.apiKey && !options.tokenProvider) throw new Error("Supply a wallet API key or token provider");
     this.tokenProvider = options.tokenProvider ? serializedTokenProvider(options.tokenProvider) : undefined;
@@ -162,7 +192,12 @@ export class ToolClient {
       { requestId: requestId ?? undefined, callId: clientCallId });
     return result;
   }
-  withCard(cardId: string) { return new ToolClient({ ...this.options, runId: this.runId, ...(this.tokenProvider ? { tokenProvider: this.tokenProvider } : {}), cardId: z.uuid().parse(cardId) }); }
+  withCard(cardId: string) {
+    const next = new ToolClient({ ...this.options, runId: this.runId, ...(this.tokenProvider ? { tokenProvider: this.tokenProvider } : {}), cardId: z.uuid().parse(cardId) });
+    // The copy shares this client's run; a run this client made up stays one the wallet may replace for a keyed list.
+    next.runChosen = this.runChosen;
+    return next;
+  }
   async sandbox(input: SandboxRequest) {
     const request = sandboxRequestSchema.parse({ ...input, requestId: input.requestId ?? crypto.randomUUID() });
     try { return sandboxResultSchema.parse(await this.call('sandbox', request, 120_000)); }
@@ -241,8 +276,11 @@ export class ToolClient {
   }
   /** @deprecated Use findTools. */
   async discover(query: string, options?: { cursor?: string; provider?: string; limit?: number }) { return this.findTools(query, options); }
+  /** A route's definition also carries `route`: its inputs, options, providers and price. The definition schema would drop it. */
   async inspect(id: string) {
-    return toolDefinitionSchema.parse(await this.call("inspect", { id }));
+    const raw = await this.call("inspect", { id });
+    const route = z.object({ route: z.json() }).safeParse(raw);
+    return { ...toolDefinitionSchema.parse(raw), ...(route.success ? { route: route.data.route } : {}) };
   }
   async findToolsCompact(query: string, options?: { cursor?: string; provider?: string; limit?: number }) {
     const input = publicOperationSchemas.find_tools.parse({ query, ...options, format: "compact" });
@@ -378,7 +416,7 @@ export class ToolClient {
    * reattach: false returns the pending receipt after the first hold, for callers that read the call themselves.
    */
   async callTool(request: ToolCallOptions, options: CallWaitOptions = {}) {
-    const input = publicOperationSchemas.call.parse({ ...request, idempotencyKey: request.idempotencyKey ?? crypto.randomUUID() });
+    const { input, hit } = this.callInput(request);
     const waitMs = options.waitMs ?? defaultCallWaitMs;
     if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error("waitMs must be 0 or a positive number");
     const started = performance.now();
@@ -387,34 +425,82 @@ export class ToolClient {
     const waitSeconds = Math.min(60, Math.floor(waitMs / 1000));
     const idempotencyKey = input.idempotencyKey!;
     let receipt: InvocationReceipt | undefined;
+    let body: typeof input & { hit?: HitRule } = hit === undefined ? input : { ...input, hit };
     for (let attempt = 0; !receipt; attempt++) {
       try {
         // wait=0 also matters: newer wallets hold a call without the header. The key travels in the body and the header.
-        receipt = parseReceipt(await this.call('call', input, waitSeconds > 0
+        receipt = parseReceipt(await this.call('call', body, waitSeconds > 0
           ? Math.max(180_000, (this.options.timeoutMs ?? 30_000) + waitSeconds * 1000) : undefined, undefined,
           { Prefer: `wait=${waitSeconds}`, 'Idempotency-Key': idempotencyKey }));
       } catch (error) {
         // A cut connection or a client timeout leaves the submission unknown. Sending the identical body with the same key
         // again returns the existing call (held like the first request), never a second charge. Server answers are final.
         if (attempt < 2 && lostSubmission(error)) { await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1))); continue; }
+        if (body !== input && refusesHit(error)) { body = input; continue; }
         throw new ToolCallError(idempotencyKey, error);
       }
     }
-    return this.finishCall(receipt, idempotencyKey, waitMs - (performance.now() - started), options);
+    return judged(await this.finishCall(receipt, idempotencyKey, waitMs - (performance.now() - started), options), hit);
+  }
+  private callInput(request: ToolCallOptions) {
+    const { hit, ...call } = request;
+    return { input: publicOperationSchemas.call.parse({ ...call, idempotencyKey: call.idempotencyKey ?? crypto.randomUUID() }),
+      hit: hit === undefined ? undefined : hitRuleSchema.parse(hit) };
+  }
+  /**
+   * One call_first request: the wallet runs the steps in order and stops at the first hit. It can answer "pending"
+   * when a step outlasts the hold; callFirst handles that.
+   */
+  async callFirstOnce(request: CallFirstRequest, options: { waitMs?: number } = {}): Promise<CallFirstResult> {
+    const input = callFirstSchema.parse({ ...request, idempotencyKey: request.idempotencyKey ?? crypto.randomUUID(),
+      // A run this client was given is sent; one it made up is not, so the wallet ties the list's run to its key
+      // and a retry from another process keeps the same run maximum.
+      ...(request.runMaxMicros && !request.runId && this.runChosen ? { runId: this.runId } : {}) });
+    const waitSeconds = Math.min(60, Math.floor((options.waitMs ?? defaultCallWaitMs) / 1000));
+    const idempotencyKey = input.idempotencyKey!;
+    for (let attempt = 0; ; attempt++) {
+      let answer: unknown;
+      try {
+        answer = await this.call("call_first", input, Math.max(180_000, (this.options.timeoutMs ?? 30_000) + waitSeconds * 1000), undefined,
+          { Prefer: `wait=${waitSeconds}`, "Idempotency-Key": idempotencyKey });
+      } catch (error) {
+        // Step n runs under <key>-<n>, so the same list with the same key replays finished steps without a second charge.
+        if (attempt < 2 && lostSubmission(error)) { await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1))); continue; }
+        throw new ToolCallError(idempotencyKey, error);
+      }
+      return callFirstResultSchema.parse(answer);
+    }
+  }
+  /**
+   * Your ordered list of calls, each with its own tool, params and hit rule; stops at the first hit. Resolves with
+   * outcome "hit" (see hitStep and result), "no_hit", or "pending" when a step is still running after waitMs
+   * (default 10 minutes): send the same list with the returned key to pick it up.
+   */
+  callFirst(request: CallFirstRequest, options: CallFirstOptions = {}): Promise<CallFirstResult> {
+    const waitMs = options.waitMs ?? defaultCallWaitMs;
+    if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error("waitMs must be 0 or a positive number");
+    return callFirstToEnd(this, request, { ...options, waitMs });
+  }
+  /** Every provider tool for one capability, side by side, with price and measured hit rate and speed. o11 does not pick. */
+  async providersFor(input: z.input<typeof providersSchema>): Promise<ProvidersResult> {
+    return providersResultSchema.parse(await this.call("providers", providersSchema.parse(input)));
   }
   /** Like callTool, but progress events reach onEvent as they happen; see streamToolCall. */
   async streamTool(request: ToolCallOptions, options: StreamToolOptions = {}) {
-    const input = publicOperationSchemas.call.parse({ ...request, idempotencyKey: request.idempotencyKey ?? crypto.randomUUID() });
-    return streamToolCall({ baseUrl: this.baseUrl, fetch: this.options.fetch, apiKey: this.options.apiKey, tokenProvider: this.tokenProvider,
+    const { input, hit } = this.callInput(request);
+    const send = (withHit: boolean) => streamToolCall({ baseUrl: this.baseUrl, fetch: this.options.fetch, apiKey: this.options.apiKey, tokenProvider: this.tokenProvider,
       runId: this.runId, customer: this.options.customer, read: id => this.getInvocation(id),
       finish: (receipt, key, remaining) => this.finishCall(receipt, key, remaining, options) },
-    { ...input, ...(this.options.cardId ? { cardId: this.options.cardId } : {}) }, input.idempotencyKey!, options.waitMs ?? defaultCallWaitMs, options);
+    { ...input, ...(withHit ? { hit } : {}), ...(this.options.cardId ? { cardId: this.options.cardId } : {}) }, input.idempotencyKey!, options.waitMs ?? defaultCallWaitMs, options);
+    if (hit === undefined) return send(false);
+    return judged(await send(true).catch((error: unknown) => {
+      if (refusesHit(error)) return send(false);
+      throw error;
+    }), hit);
   }
   /** A receipt still running when its first answer came back is read until it finishes or the wait ends. */
   private async finishCall(receipt: InvocationReceipt, idempotencyKey: string, remaining: number, options: CallWaitOptions) {
-    const running = ['queued', 'executing', 'waiting'].includes(receipt.state) ||
-      receipt.state === 'succeeded' && mediaWaitState(receipt.result) === 'pending';
-    if (!running || remaining < 1 || options.reattach === false) return { ...receipt, idempotencyKey };
+    if (!running(receipt) || remaining < 1 || options.reattach === false) return { ...receipt, idempotencyKey };
     options.onPending?.(receipt);
     // The call exists now, so a failed read returns its pending receipt rather than a resubmission hint.
     const waited = await this.invocationWait(receipt.id, { timeoutMs: remaining, holdSeconds: receipt.wait?.waitSeconds })
@@ -474,7 +560,8 @@ export class ToolClient {
       .object({ estimatedMicros: z.string(), typicalMicros: z.string().optional(), variable: z.boolean(),
         quoteContext: z.string().regex(/^[a-f0-9]{64}$/).optional(), executionAccount: executionAccountSchema.optional(),
         credentialMode: z.enum(["platform", "customer"]).optional(), chargeBasis: z.string().optional(),
-        maximumMicros: z.string().optional(), route: quoteRouteSchema.optional(),
+        // A wallet answers null when neither the request nor the card sets a maximum.
+        maximumMicros: z.string().nullish().transform(value => value ?? undefined), route: quoteRouteSchema.optional(),
         // Wallets before the range fields omit them.
         priceText: z.string().optional(), priceMinMicros: z.string().optional(), priceMaxMicros: z.string().optional(),
         priceAvgMicros: z.string().nullable().optional(), priceAvgN: z.number().nullable().optional() })
