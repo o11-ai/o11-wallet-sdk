@@ -82,11 +82,13 @@ try {
   const published = await retry(() => matchesNpm(release), 60_000);
   console.log(`${packageName}@${manifest.version}: ${reviewedFiles.length} approved files; ${published ? 'matching npm release exists' : 'not yet published'}.`);
   if (mode === '--publish') {
+    let processing = false;
     if (!published) {
       const token = await retry(credential, 60_000);
       await writeFile(join(temporary, 'package.json'), JSON.stringify({ name: packageName, version: manifest.version }));
       await writeFile(join(temporary, 'bunfig.toml'), `[install.scopes]\no11 = { url = "${registry}", token = "$NPM_CONFIG_TOKEN" }\n`);
       // npm never replaces a version, so repeating an upload or this workflow cannot publish it twice.
+      let accepted = false;
       for (let attempt = 1; attempt <= 3; attempt++) {
         const child = Bun.spawn(['bun', 'publish', '--ignore-scripts', '--access', 'public', '--tag', 'latest', archive], {
           cwd: temporary, env: { PATH: process.env.PATH, HOME: temporary, CI: 'true', NPM_CONFIG_TOKEN: token },
@@ -94,13 +96,21 @@ try {
         });
         const [code, , problem] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
         console.log(`Package upload ${attempt} exited ${code}.`);
-        if (code === 0) break;
+        accepted = code === 0;
+        if (accepted) break;
         console.error(problem.replaceAll(token, '[redacted]').slice(-2_000));
         if (attempt < 3) await Bun.sleep(10_000);
       }
-      // Only npm's answer decides, whatever the uploads returned. This job stops after ten minutes.
-      await waitForNpm(release, 5 * 60_000);
+      // npm scans an accepted upload before anyone can download it, usually for five minutes but sometimes for more than
+      // fifteen. This ten-minute job cannot always wait that long. The private release that started this job waits longer and fails unless npm serves these
+      // exact files. Without an accepted upload, or with different files on npm, this job fails.
+      try { await waitForNpm(release, 5 * 60_000); }
+      catch (error) {
+        if (!accepted || !(error instanceof NpmUnavailable)) throw error;
+        console.log(`::warning title=npm is still processing ${packageName}@${manifest.version}::npm accepted the upload. The release confirms it separately; rerun this workflow to check again.`);
+        processing = true;
+      }
     }
-    console.log(`${packageName}@${manifest.version} is published and verified.`);
+    if (!processing) console.log(`${packageName}@${manifest.version} is published and verified.`);
   }
 } finally { await rm(temporary, { recursive: true, force: true }); }
