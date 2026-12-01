@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { posix } from 'node:path';
+// The public repository runs an exact copy of this file. Import only Node modules and files that export.ts also publishes.
 import { assertPublicText } from './public-artifacts';
-import { CONTENT } from '../../packages/ostack/content/index.ts';
+import { ostackContentFiles } from './ostack-content-files';
 
 export const packageName = '@o11/sdk';
 export const contractFiles = ['sandboxes', 'index', 'money', 'accounts', 'receipts', 'resource-plan', 'public-api', 'cli-version', 'cli-sign-in', 'card-access', 'agent-permissions', 'card-blocks',
@@ -24,8 +25,7 @@ export const ostackSourceFiles = [
   'src/playbooks/launch-videos/index', 'src/playbooks/launch-videos/starters', 'src/playbooks/launch-videos/library',
   'src/playbooks/launch-videos/links', 'src/playbooks/launch-videos/media', 'src/playbooks/launch-videos/trending', 'src/playbooks/launch-videos/videos', 'src/playbooks/settings-views', 'src/playbooks/types', 'content/index', 'content/starters', 'content/markdown.d'
 ] as const;
-/** Every markdown file bundled into the CLI, read from the generated packages/ostack/content/index.ts. */
-export const ostackContentFiles = Object.keys(CONTENT).sort().map(path => `content/${path}`);
+export { ostackContentFiles };
 /** Data files ostack's sources import, such as the launch-videos film library. */
 export const ostackDataFiles = ['content/playbooks/launch-videos/library.json'] as const;
 export const ostackFiles = [...ostackSourceFiles.map(name => `src/ostack/${name}.ts`), ...[...ostackContentFiles, ...ostackDataFiles].map(path => `src/ostack/${path}`)];
