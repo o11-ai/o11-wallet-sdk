@@ -2,7 +2,7 @@ import { isatty } from "node:tty";
 import { installIdSync, installTrackingEnabled, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
 import { lastWalletResponse, useInstallId } from "./cli-telemetry-context.js";
-import { classifyError, commandName, flagNames, loginFailureReason, runEnvironment, subcommandName, telemetryEvent,
+import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, runEnvironment, subcommandName, telemetryEvent,
   type LoginMethod, type ProfileKind, type SpooledEvent } from "./cli-telemetry-events.js";
 import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
 import { compiledCli } from "./cli-update.js";
@@ -84,8 +84,9 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     },
     loginFailed(error: unknown) {
       if (!state.login) return;
+      // The reason, plus the error's type and machine codes, so a failure no reason names still says what broke.
       login("cli_login_failed", { reason: loginFailureReason(error, state.login.method), ...classifyError(error, "run"),
-        duration_ms: Math.round(performance.now() - state.login.started) });
+        ...loginFailureProperties(error), duration_ms: Math.round(performance.now() - state.login.started) });
     },
   };
 }

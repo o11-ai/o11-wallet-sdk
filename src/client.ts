@@ -13,7 +13,8 @@ import { version as sdkVersion } from "../package.json";
 import { publicOperationSchemas, topUpResultSchema, topUpLimitsSchema, topUpStatusSchema } from "./contracts/public-api.js";
 import { reportOperationSchemas, reportDetailSchema, reportPageSchema } from "./contracts/reports.js";
 import { agentPermissionsSchema, managementOperationSchemas } from "./contracts/agent-permissions.js";
-import { purchaseRequestSchema, purchaseOperationSchemas, purchaseSummarySchema, purchaseDetailSchema } from "./contracts/purchases.js";
+import { purchaseRequestSchema, purchaseOperationSchemas, purchaseSummarySchema, purchaseDetailSchema, purchasePageSchema, purchasePriceSchema } from "./contracts/purchases.js";
+import { productSearchResultSchema } from "./contracts/product-search.js";
 import { executionAccountSchema } from "./contracts/execution-account.js";
 import { invocationReferenceSchema, invocationReferenceMatches, invocationHistoryInputSchema, invocationHistoryPageSchema, type InvocationHistoryInput } from "./contracts/invocation-lifecycle.js";
 import { invocationRunInputSchema, invocationRunSchema } from "./contracts/invocation-run.js";
@@ -389,19 +390,26 @@ export class ToolClient {
       throw new TopUpRequestError(input.requestId, error, { reason });
     }
   }
+  async searchProducts(input: z.input<typeof purchaseOperationSchemas.search_products>) {
+    return productSearchResultSchema.parse(await this.call("search_products", purchaseOperationSchemas.search_products.parse(input)));
+  }
+  /** The current price and terms. Nothing is bought. An empty order shows what the seller sells. */
+  async purchasePrice(input: z.input<typeof purchaseOperationSchemas.get_purchase_price>) {
+    return purchasePriceSchema.parse(await this.call("get_purchase_price", purchaseOperationSchemas.get_purchase_price.parse(input)));
+  }
   async purchase(request: z.input<typeof purchaseRequestSchema>) {
     return purchaseSummarySchema.parse(await this.call("purchase", purchaseRequestSchema.parse(request)));
   }
   async getPurchase(id: string) { return purchaseDetailSchema.parse(await this.call("get_purchase", { id })); }
-  async purchases(cursor?: string) {
-    return z.object({ items: z.array(purchaseSummarySchema), cursor: z.string().optional() }).parse(await this.call("list_purchases", { cursor }));
+  async purchases(input: z.input<typeof purchaseOperationSchemas.list_purchases> = {}) {
+    return purchasePageSchema.parse(await this.call("list_purchases", purchaseOperationSchemas.list_purchases.parse(input)));
   }
-  async resumePurchase(input: z.input<typeof purchaseOperationSchemas.resume_purchase>) {
-    return purchaseSummarySchema.parse(await this.call("resume_purchase", purchaseOperationSchemas.resume_purchase.parse(input)));
+  /** Reuse `operationId` only to retry the same change. */
+  async updatePurchase(input: z.input<typeof purchaseOperationSchemas.update_purchase>) {
+    return purchaseSummarySchema.parse(await this.call("update_purchase", purchaseOperationSchemas.update_purchase.parse(input)));
   }
-  async cancelPurchase(id: string) { return purchaseSummarySchema.parse(await this.call("cancel_purchase", { id })); }
-  async purchaseDocument(id: string, documentId: string) {
-    return z.object({ url: z.url(), expiresAt: z.iso.datetime() }).parse(await this.call("purchase_document", { id, documentId }));
+  async cancelPurchase(id: string, when: "now" | "period_end" = "period_end") {
+    return purchaseSummarySchema.parse(await this.call("cancel_purchase", { id, when }));
   }
   async invoke(request: InvocationOptions & { searchId?: string; runId?: string }) {
     return parseReceipt(

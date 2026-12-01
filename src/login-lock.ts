@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { credentialDirectory } from './config.js';
-import { LoginFailedError } from './login-errors.js';
+import { LoginFailedError, LoginPendingError } from './login-errors.js';
 
 // A device code lives at most 30 minutes (email-code-login.ts caps expires_in at 1800 s); a lock older than that plus a
 // margin belongs to a login that can no longer finish.
@@ -62,10 +62,10 @@ async function acquire(path: string) {
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
       if (attempt === 0 && await staleLock(path) && await takeOver(path)) continue;
-      throw new Error('A login is already pending for this profile. Use the approval link it printed, or stop that login and run login again.');
+      throw new LoginPendingError('A login is already pending for this profile. Use the approval link it printed, or stop that login and run login again.');
     }
   }
-  throw new Error('A login is already pending for this profile.');
+  throw new LoginPendingError('A login is already pending for this profile.');
 }
 
 /** One device request and browser launch per profile, across processes. */

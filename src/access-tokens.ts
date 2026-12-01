@@ -26,7 +26,7 @@ export async function tokenRequest(baseUrl: string, input: Record<string, string
   try { value = await response.json(); } catch { return { error: "invalid_response", ambiguous: true } as const; }
   if (!response.ok) {
     const error = z.object({ error: z.string() }).safeParse(value);
-    return { error: error.success ? error.data.error : "unavailable", ambiguous: response.status >= 500 || !error.success } as const;
+    return { error: error.success ? error.data.error : "unavailable", ambiguous: response.status >= 500 || !error.success, status: response.status } as const;
   }
   const parsed = tokensSchema.safeParse(value);
   return parsed.success ? { tokens: parsed.data } as const : { error: "invalid_response", ambiguous: true } as const;

@@ -176,7 +176,8 @@ export async function browserLogin(args: string[], profile?: string, observe: { 
         if (result.ambiguous) { interval = Math.min(60000, interval * 2); continue; }
         if (!result.tokens && result.error === "expired_token") throw expired('expired');
         if (!result.tokens) throw new LoginFailedError(result.error === "access_denied" ? 'denied' : 'expired',
-          result.error === "access_denied" ? "Connection declined. Run login again when ready." : "Connection expired or unavailable. Run login again.");
+          result.error === "access_denied" ? "Connection declined. Run login again when ready." : "Connection expired or unavailable. Run login again.",
+          { oauthError: result.error, ...("status" in result ? { status: result.status } : {}) });
         const config: ToolConfig = { baseUrl: origin, resource, apiKey: result.tokens.access_token,
           refreshToken: result.tokens.refresh_token, expiresAt: Date.now() + result.tokens.expires_in * 1000 };
         const client = new ToolClient(config);

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.67
+
+**New**
+- `o11 purchases` buys from sellers on o11. `search` and `price` find a seller and its current price, `buy` places the order, `get` and `list` show purchases (`--open` for ones that haven't ended), `update` changes one, and `cancel` ends it when its paid period ends, or `--now`. Run `o11 purchases --help` for every flag.
+- `buy` needs a `--maximum` in USD. Add `--price-id` from `price`, and nothing is bought if the price rises or the terms change. Without it, the maximum is the only price limit, and the result says so.
+- Sellers that quote each order give no price ID. Nothing is bought until the seller's price is accepted. `update --accept-price NEXT_TERMS_ID` accepts exactly the price `get` shows as `nextTermsId`. Get a person's agreement first.
+- `price --purchase PURCHASE_ID` prices a new order for something you already bought, using its own delivery details. Pass that `priceId` to `update --order --price-id`, and nothing changes if the price rises or the terms change.
+- `update --report-problem` reports a problem, and `--problem-solved` closes it.
+- `buy --idempotency-key KEY` and `update --operation-id UUID` make a retry safe. Without one, a new one is made and shown before the request is sent. It is also in the result and in any error. Run the same command with it to retry.
+- When someone needs to review a purchase, the result includes `approvalUrl`. They approve it in o11, never in the CLI.
+
+## 0.1.66
+
+**Changed**
+- When a sign-in fails, the usage event also records the error's type and codes, such as an HTTP status. It never includes the error's message, an address, an email or a key.
+
+## 0.1.65
+
+**Changed**
+- Updated the catalog rules built into the published programs.
+
 ## 0.1.64
 
 **New**

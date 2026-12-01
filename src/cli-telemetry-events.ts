@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { CallStreamError } from "./call-stream.js";
 import { ToolCallError, ToolClientError, TopUpRequestError } from "./client-errors.js";
+import { purchaseActions, PurchaseRequestError } from "./cli-purchases.js";
 import { InvocationWaitTimeoutError } from "./invocation-wait.js";
 import { TokenNotRenewableError } from "./token-provider.js";
 import { EmailLoginError } from "./email-login.js";
 import { LoginFailedError, NotLoggedInError, type LoginFailureReason } from "./login-errors.js";
+import { loginFailureDetails, networkErrorCode } from "./login-failure-details.js";
 
 /**
  * cli_command and cli_login_* events, built from the command line, environment and error only. Pure: the spool
@@ -32,6 +34,7 @@ const extraCommands = new Set(["help", "version", "wallet", "generate_session_id
 const fixedSubcommands: Record<string, ReadonlySet<string>> = {
   keys: new Set(["add", "list", "remove", "activate"]), avatar: new Set(["clone", "status", "video"]),
   login: new Set(["claude", "codex"]), logout: new Set(["claude", "codex"]), resources: new Set(["list", "get", "events", "release"]),
+  purchases: new Set(purchaseActions),
 };
 const actionWord = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -86,7 +89,7 @@ export function runEnvironment(env: Env, tty: { stdin: boolean; stdout: boolean 
 /** The ToolClientError behind a wrapped failure, or the error itself. An abort with a typed reason (Ctrl-C during
  * sign-in rejects the poll's delay with an AbortError whose cause is that reason) counts as the reason. */
 function walletError(error: unknown): unknown {
-  if (error instanceof ToolCallError || error instanceof TopUpRequestError) return walletError(error.cause);
+  if (error instanceof ToolCallError || error instanceof TopUpRequestError || error instanceof PurchaseRequestError) return walletError(error.cause);
   if (error instanceof Error && error.name === "AbortError" && error.cause instanceof LoginFailedError) return error.cause;
   return error;
 }
@@ -118,10 +121,9 @@ export function classifyError(error: unknown, phase: "parse" | "run") {
     : cause instanceof LoginFailedError ? loginErrorClass[cause.reason]
     : cause instanceof DOMException && cause.name === "AbortError" ? "cancelled"
     : cause instanceof DOMException && cause.name === "TimeoutError" || cause instanceof TypeError && "code" in cause && typeof cause.code === "string"
-      || cause instanceof CallStreamError ? "network"
+      || networkErrorCode(cause) || cause instanceof CallStreamError ? "network"
     : "unknown";
-  const network = cause instanceof TypeError && "code" in cause && typeof cause.code === "string" && /^[A-Za-z_]{1,40}$/.test(cause.code) ? cause.code
-    : cause instanceof DOMException && cause.name === "TimeoutError" ? "timeout" : undefined;
+  const network = networkErrorCode(cause) ?? (cause instanceof DOMException && cause.name === "TimeoutError" ? "timeout" : undefined);
   return { error_class: errorClass, ...(network ? { network_error: network } : {}) };
 }
 
@@ -132,8 +134,13 @@ export function loginFailureReason(failure: unknown, method: LoginMethod): Login
   if (error instanceof EmailLoginError) return error.status === 429 ? "rate_limited" : error.code === "invalid_otp" ? "invalid_code" : "network";
   if (error instanceof ToolClientError) return error.status === 401 || error.status === 403 ? (method === "key_stdin" ? "invalid_key" : "expired") : "network";
   if (error instanceof DOMException) return error.name === "TimeoutError" ? "timeout" : "cancelled";
-  if (error instanceof TypeError && "code" in error) return "network";
+  if (error instanceof TypeError && "code" in error || networkErrorCode(error)) return "network";
   return "unknown";
+}
+
+/** The failure's type and machine codes (login-failure-details.ts), read through the same wrappers as the reason. */
+export function loginFailureProperties(failure: unknown) {
+  return loginFailureDetails(walletError(failure));
 }
 
 export function telemetryEvent(event: string, properties: SpooledEvent["properties"], now = new Date()): SpooledEvent {

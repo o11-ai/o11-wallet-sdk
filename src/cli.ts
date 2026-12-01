@@ -38,6 +38,7 @@ import { firstArguments, runFirst } from './cli-first.js';
 import { providersArguments, providersTable } from './cli-providers.js';
 import { avatarArguments, executeAvatar } from './cli-avatar.js';
 import { rateArguments, sendRatings } from './cli-rate.js';
+import { executePurchase, purchaseArguments, PurchaseRequestError } from './cli-purchases.js';
 
 let command: string | undefined;
 let args: string[] = [];
@@ -110,6 +111,8 @@ function validateArguments() {
     runStatusArguments(args);
   } else if (command === 'resources' || command === 'events' || command === 'release') {
     resourceArguments(command, args);
+  } else if (command === 'purchases') {
+    purchaseArguments(args);
   } else if (command === 'keys') {
     keyArguments(args);
   } else if (command === 'generate_session_id' || command === 'session-id') {
@@ -308,7 +311,8 @@ function safeHttpError(error: ToolClientError) {
   const code = typeof error.response === 'object' && error.response !== null && 'error' in error.response ? error.response.error : undefined;
   if (code === 'CONFLICT' && typeof error.response === 'object' && error.response !== null &&
     'reason' in error.response && error.response.reason === 'IDEMPOTENCY_KEY_REUSED')
-    return 'This key belongs to a different request. Recover that call from history. Use a fresh key for a separate lead or operation.';
+    return command === 'purchases' ? `This was already used for a different request. Repeat that one exactly, or leave it out to start a new one. ${program} purchases list shows what you bought.`
+      : 'This key belongs to a different request. Recover that call from history. Use a fresh key for a separate lead or operation.';
   const reason = typeof error.response === 'object' && error.response !== null && 'reason' in error.response ? error.response.reason : undefined;
   const echoed = cliWording(serverMessage(error.response));
   const message = echoed && !/[.!?]$/.test(echoed) ? echoed + '.' : echoed;
@@ -359,6 +363,12 @@ function safeHttpError(error: ToolClientError) {
       : 'Check the current state. Reuse the request ID only for unchanged inputs.',
     UNAVAILABLE: 'Check the existing invocation before retrying with the same idempotency key.',
     UNAUTHORIZED: 'Run doctor and verify the card key and server.',
+    ...(command === 'purchases' ? {
+      NOT_FOUND: `Check the ID and card with ${program} purchases list, or find a seller with ${program} purchases search.`,
+      CONFLICT: 'Check the current price or purchase, then try again.',
+      UNAVAILABLE: 'Try again soon.',
+      PROVIDER_ERROR: 'Try again soon.',
+    } : {}),
   };
   // The wallet's own message names the field, the cause and its step; it beats generic advice.
   const terminal = typeof error.response === 'object' && error.response !== null && 'retryable' in error.response && error.response.retryable === false;
@@ -368,14 +378,14 @@ function safeHttpError(error: ToolClientError) {
   // A sandbox refusal already names the provider's alternative ("Vercel doesn't have templates. Use --runtime ...").
   if (code === 'NOT_CONFIGURED' && message)
     return `${head} ${message}${reason === 'TOOL_UNAVAILABLE' ? ` ${program} discover lists other tools.`
-      : /\bdiscover\b/.test(message) || command === 'sandbox' ? '' : ` If it stays unavailable, choose another tool with ${program} discover.`}`;
+      : /\bdiscover\b/.test(message) || command === 'sandbox' || command === 'purchases' ? '' : ` If it stays unavailable, choose another tool with ${program} discover.`}`;
   // Every code shows the server's message; the advice follows it.
   // A route refusal (worded by o11) also names its reason, such as "domain must be a company domain".
   const said = message ? `${message}${typeof reason === 'string' && routeRefusals.has(reason) ? ` (${reason})` : ''} ` : '';
   return typeof code === 'string' && Object.hasOwn(advice, code)
     ? `${head} ${said}${code === 'INVALID_INPUT' ? issueDetails(error.response) : ''}${advice[code]}${code === 'INVALID_INPUT' && !issueDetails(error.response) ? safeIssuePaths(error.response) : ''}${
       terminal && code === 'INVALID_INPUT' && message ? ' Change the request before trying again.' : ''}`
-    : `${head} ${said}Check access, request inputs, or the existing invocation.`;
+    : `${head} ${said}Check access, request inputs, or the existing ${command === 'purchases' ? 'purchase' : 'invocation'}.`;
 }
 // The wallet API applies publicFacing to every response and error it sends, so the CLI prints them as received.
 function print(value: unknown, detailed = false) { console.log(JSON.stringify(value, null, detailed ? 2 : undefined)); }
@@ -699,6 +709,12 @@ try {
         process.exitCode = executed.exitCode;
         break;
       }
+      case 'purchases': {
+        const executed = await executePurchase(client, args, { stdin: () => Bun.stdin.text(), notice: line => console.error(line) });
+        result = executed.result;
+        process.exitCode = executed.exitCode;
+        break;
+      }
       case 'resources': case 'events': case 'release': result = await resourceCommand(client, command, args); break;
       case 'retry': result = await client.retryResource(required(0)); break;
       case 'configure-service': {
@@ -729,21 +745,25 @@ try {
       message: cause instanceof ToolClientError && code === 'NOT_CONFIGURED' ? 'Card funding is unavailable for this wallet.'
         : 'Checkout was not confirmed. Retry the same amount with --request-id to recover the existing checkout.',
       ...(cause instanceof ToolClientError ? { status: cause.status } : {}) }));
-  } else if (error instanceof ToolCallError) {
-    const cause = error.cause;
+  } else if (error instanceof ToolCallError || error instanceof PurchaseRequestError) {
+    const cause = error.cause, purchase = error instanceof PurchaseRequestError ? error : undefined;
+    // With no clear answer, the same request and id finds what happened and never does it twice.
+    const unclear = purchase && (!(cause instanceof ToolClientError) || cause.status >= 500);
     const code = cause instanceof ToolClientError && typeof cause.response === 'object' && cause.response !== null && 'error' in cause.response
       && typeof cause.response.error === 'string' && /^[A-Z_]{1,80}$/.test(cause.response.error) ? cause.response.error
-      : cause instanceof ToolClientError && cause.status === 401 ? 'UNAUTHORIZED' : 'CALL_FAILED';
+      : cause instanceof ToolClientError && cause.status === 401 ? 'UNAUTHORIZED' : purchase ? 'PURCHASE_REQUEST_FAILED' : 'CALL_FAILED';
     const body = cause instanceof ToolClientError && typeof cause.response === 'object' && cause.response !== null ? cause.response : undefined;
     // Agents branch on these: retryable false means the same request will fail again.
     // Derived from the code, not passed through, so an older server's broader values never contradict the advice.
     const reasonCode = body && 'reason' in body && typeof body.reason === 'string' ? body.reason : undefined;
     const retryable = ['INVALID_INPUT', 'NOT_FOUND'].includes(code) || reasonCode === 'IDEMPOTENCY_KEY_REUSED' ? false
-      : ['UNAVAILABLE', 'BUSY'].includes(code) ? true : undefined;
+      : unclear || ['UNAVAILABLE', 'BUSY'].includes(code) ? true : undefined;
     const reason = body && 'reason' in body && typeof body.reason === 'string' && /^[A-Z_]{1,80}$/.test(body.reason) ? body.reason : undefined;
     printError(JSON.stringify({ error: code, ...(cause instanceof ToolClientError ? { status: cause.status } : {}),
-      message: cause instanceof ToolClientError ? safeHttpError(cause) : 'Submission outcome is uncertain. Inspect history before retrying; reuse this idempotency key.',
-      idempotencyKey: error.idempotencyKey, ...(retryable !== undefined ? { retryable } : {}), ...(reason ? { reason } : {}),
+      message: purchase ? [cause instanceof ToolClientError ? safeHttpError(cause) : 'The wallet\'s answer didn\'t arrive, so this may have gone through.',
+        ...(unclear ? [`Run the same command again with ${purchase.retryFlag}. It is never done twice.`] : [])].join(' ')
+        : cause instanceof ToolClientError ? safeHttpError(cause) : 'Submission outcome is uncertain. Inspect history before retrying; reuse this idempotency key.',
+      ...(error instanceof PurchaseRequestError ? error.retry : { idempotencyKey: error.idempotencyKey }), ...(retryable !== undefined ? { retryable } : {}), ...(reason ? { reason } : {}),
       ...(code === 'BUSY' && cause instanceof ToolClientError ? { retryAfterSeconds: retryAfterSeconds(cause) } : {}),
       ...(cause instanceof ToolClientError ? fundingLinks(cause.response, walletOrigin) : {}) }));
   } else if (error instanceof z.ZodError) {
@@ -768,7 +788,7 @@ await installReport;
 // wording names fetch() internals, so print the code and the next step instead.
 function networkErrorMessage(error: unknown) {
   if (error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))
-    return `The wallet did not answer in time. Run the command again; ${program} history shows whether a call was submitted.`;
+    return `The wallet did not answer in time. Run the command again${command === 'purchases' ? '.' : `; ${program} history shows whether a call was submitted.`}`;
   if (!(error instanceof TypeError) || !('code' in error) || typeof error.code !== 'string') return undefined;
   const code = /^[A-Za-z_]{1,40}$/.test(error.code) ? ` (${error.code})` : '';
   return `Could not reach the wallet${code}. Check your connection, then run the command again; ${program} doctor checks access.`;

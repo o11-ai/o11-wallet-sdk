@@ -2,10 +2,21 @@
 export type LoginFailureReason = "timeout" | "denied" | "expired" | "network" | "invalid_key" | "card_not_found" | "cancelled"
   | "rate_limited" | "unexpected_address" | "check_failed" | "browser_required";
 
+/** What the wallet answered, when it answered: its HTTP status and OAuth `error` code, never a message or a token. */
+export type LoginFailureDetails = { status?: number; oauthError?: string };
+
 export class LoginFailedError extends Error {
-  constructor(readonly reason: LoginFailureReason, message: string) {
+  constructor(readonly reason: LoginFailureReason, message: string, readonly details: LoginFailureDetails = {}) {
     super(message);
     this.name = "LoginFailedError";
+  }
+}
+
+/** Another login for the same profile holds its lock (login-lock.ts). */
+export class LoginPendingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LoginPendingError";
   }
 }
 

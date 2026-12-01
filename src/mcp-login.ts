@@ -89,13 +89,14 @@ async function finishMcpLogin(server: string | undefined, code: string, home: st
     const result = await tokenRequest(pending.origin, { grant_type: cliSignInGrantType, client_id: 'o11-wallet-cli',
       code, code_verifier: pending.verifier }, resource, signal);
     // The reply was lost, or the wallet was busy. An unused code still works; a used one is refused and starts over.
-    if (result.ambiguous) throw new LoginFailedError('network', `Could not confirm the sign-in. Run the same command again now; if the code is refused, run ${restart}.`);
-    if (result.error === 'slow_down') throw new LoginFailedError('rate_limited', `Sign-in is rate limited. Wait a minute, then run ${restart}.`);
+    const answered = result.tokens ? {} : { oauthError: result.error, ...("status" in result ? { status: result.status } : {}) };
+    if (result.ambiguous) throw new LoginFailedError('network', `Could not confirm the sign-in. Run the same command again now; if the code is refused, run ${restart}.`, answered);
+    if (result.error === 'slow_down') throw new LoginFailedError('rate_limited', `Sign-in is rate limited. Wait a minute, then run ${restart}.`, answered);
     if (!result.tokens) {
       await forget();
       throw new LoginFailedError('expired', result.error === 'invalid_grant'
         ? `The wallet refused this code: it expired, was already used, or the connection changed. Run ${restart} to start again.`
-        : `This wallet does not support MCP sign-in (${result.error}). Run ${cli(home)} login --server ${pending.origin} to sign in another way.`);
+        : `This wallet does not support MCP sign-in (${result.error}). Run ${cli(home)} login --server ${pending.origin} to sign in another way.`, answered);
     }
     const config: ToolConfig = { baseUrl: pending.origin, resource, apiKey: result.tokens.access_token,
       expiresAt: Date.now() + result.tokens.expires_in * 1000 };

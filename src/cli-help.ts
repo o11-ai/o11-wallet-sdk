@@ -1,5 +1,6 @@
 import { discoveryFirstPageSize, discoveryPageSize } from './contracts/public-api.js';
 import { productionWalletOrigin } from './access-tokens.js';
+import { purchaseHelp } from './cli-purchases.js';
 
 const optionalServer = `--server URL is optional and defaults to ${productionWalletOrigin}`;
 
@@ -48,6 +49,7 @@ const commands = {
   connections: ['[PROVIDER | --provider PROVIDER]', 'List connected accounts'],
   avatar: ['clone|status|video [--name NAME] [--provider P] [--connection ID] [--capture-id ID]', 'Turn a short talking video into an avatar and voice'],
   configuration: ['TOOL_ID', 'Read saved tool choices'],
+  purchases: ['search|price|buy|get|list|update|cancel', 'Buy from sellers on o11 and manage purchases'],
   resources: ['list|get|events|release', 'Manage provisioned services'],
   events: ['RESOURCE_ID', 'Read service events'],
   release: ['RESOURCE_ID', 'Request service release'],
@@ -186,6 +188,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   Take it from o11 session-id or from your first call's runId.
   --wait SECONDS (up to 45) answers once the run's calls finish or one needs action; use it instead of polling.`,
   keys: `  add -l LABEL [--server URL] --key-stdin\n  ${optionalServer}\n  list\n  activate -l LABEL\n  remove -l LABEL [-f]`,
+  purchases: purchaseHelp,
   resources: '  list [-p PROVIDER] [-t TYPE] [-s STATE] [-l LIMIT] [--cursor CURSOR]\n  get RESOURCE_ID\n  events RESOURCE_ID [-l LIMIT] [--cursor CURSOR]\n  release RESOURCE_ID [-y]',
   report: '  --invocation ID, --run UUID, --note FILE, --request-id UUID\n  --retry REQUEST_UUID resumes the saved report.',
   avatar: `  clone --name NAME [--provider captions|heygen|runway] [--connection ID] [--no-open] [--no-wait]

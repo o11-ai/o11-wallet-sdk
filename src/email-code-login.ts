@@ -34,9 +34,14 @@ export async function requestDeviceCode(origin: string, resource: string, flags:
     headers: { "Content-Type": "application/json", [cliVersionHeader]: sdkVersion, ...telemetryHeaders() }, body: JSON.stringify({ client_id: "o11-wallet-cli", resource,
       client_name: flags["--client"], card_id: flags["--card"], task: flags["--task"] }),
   });
-  if (!response.ok) throw new LoginFailedError(response.status === 429 ? 'rate_limited' : 'network', response.status === 429
-    ? "Sign-in is rate limited. Wait before starting another login."
-    : `Could not start sign-in (HTTP ${response.status}). Check the wallet URL and agent routes.`);
+  if (!response.ok) {
+    // The OAuth error code, when the wallet sent one, says which check refused the request.
+    const body = z.object({ error: z.string() }).safeParse(await response.json().catch(() => null));
+    throw new LoginFailedError(response.status === 429 ? 'rate_limited' : 'network', response.status === 429
+      ? "Sign-in is rate limited. Wait before starting another login."
+      : `Could not start sign-in (HTTP ${response.status}). Check the wallet URL and agent routes.`,
+      { status: response.status, ...(body.success ? { oauthError: body.data.error } : {}) });
+  }
   const request = deviceSchema.parse(await response.json());
   const url = new URL(request.verification_uri_complete);
   if (url.origin !== origin || url.pathname !== "/connect") throw new LoginFailedError('unexpected_address', "The wallet returned an unexpected approval address");
@@ -134,11 +139,13 @@ export async function finishEmailCode(args: string[], home: string | undefined) 
       return { connected: true as const, server: pending.origin, ...(home ? { profile: home, usage: `${cli(home)} <command>` } : {}),
         ...(tokens.task ? { task: tokens.task } : {}) };
     };
-    const startOver = async (why: string) => { await forget(); return new LoginFailedError('expired', `${why} Run ${restart(pending, home)} to start again.`); };
+    const startOver = async (why: string, details?: LoginFailedError['details']) => { await forget();
+      return new LoginFailedError('expired', `${why} Run ${restart(pending, home)} to start again.`, details); };
+    const answered = (result: Awaited<ReturnType<typeof poll>>) => ({ oauthError: result.error, ...("status" in result ? { status: result.status } : {}) });
     // A step 2 that died after the wallet approved left the request approved: one poll collects that access.
     const earlier = await poll();
     if (earlier.tokens) return finish(earlier.tokens);
-    if (!unfinished(earlier)) throw await startOver(earlier.error === "expired_token" ? 'This sign-in expired.' : 'This sign-in can no longer finish.');
+    if (!unfinished(earlier)) throw await startOver(earlier.error === "expired_token" ? 'This sign-in expired.' : 'This sign-in can no longer finish.', answered(earlier));
     if (code === undefined || Date.now() >= pending.codeExpiresAt) { await forget(); throw new LoginFailedError('expired', expiredText(pending)); }
     const device: EmailDevice = { origin: pending.origin, resource: pending.resource, deviceCode: pending.deviceCode, requestId: pending.requestId,
       signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, pending.expiresAt - Date.now()))]) };
@@ -149,7 +156,7 @@ export async function finishEmailCode(args: string[], home: string | undefined) 
       if (error instanceof EmailLoginError && error.code === 'invalid_otp')
         throw new EmailLoginError(error.status, error.code, `That code did not match. Run ${nextStep(pending.origin, home)} again with the code from the latest email.`);
       if (error instanceof EmailLoginError && error.code === 'expired_token') { await forget(); throw new LoginFailedError('expired', expiredText(pending)); }
-      if (error instanceof EmailLoginError && error.status !== 429) throw await startOver(`Email sign-in could not finish (${error.code}).`);
+      if (error instanceof EmailLoginError && error.status !== 429) throw await startOver(`Email sign-in could not finish (${error.code}).`, { status: error.status, oauthError: error.code });
       throw error;
     }
     if (!verified.approved) {
@@ -164,7 +171,7 @@ export async function finishEmailCode(args: string[], home: string | undefined) 
       await delay(interval * 1000, undefined, { signal });
       const next = await poll();
       if (next.tokens) return finish(next.tokens);
-      if (!unfinished(next)) throw await startOver(`The wallet did not grant access (${next.error}).`);
+      if (!unfinished(next)) throw await startOver(`The wallet did not grant access (${next.error}).`, answered(next));
       if (next.error === "slow_down") interval = Math.min(60, interval + 5);
     }
   });
