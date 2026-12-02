@@ -2,14 +2,14 @@ import { invocationReferenceSchema, invocationShortIdSchema } from "./contracts/
 import { z } from 'zod';
 import { mkdir, lstat, chmod, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createReportSchema, type CreateReport, type ReportDetail } from './contracts/reports.js';
+import { createReportSchema, reportWindowSchema, type CreateReport, type ReportDetail } from './contracts/reports.js';
 import { credentialDirectory, readConfig, profileTokenProvider } from './config.js';
 import { ToolClient, ToolClientError } from './client.js';
 import { cliRecoveryCommand } from './cli-execution.js';
 
-const usage = 'Use report -t "short symptom" [-r RUN_UUID] [--invocation CALL_ID] [--note FILE] [--request-id UUID], report --retry UUID, or report --input FILE|-';
+const usage = 'Use report -t "short symptom" [--since 30m|2h] [-r RUN_UUID] [--invocation CALL_ID] [--note FILE] [--request-id UUID], report --retry UUID, or report --input FILE|-';
 type ReportArguments = { mode: 'input' } | { mode: 'retry'; requestId: string } |
-  { mode: 'simple'; reason: string; invocationIds: string[]; note?: string; requestId?: string; runId?: string };
+  { mode: 'simple'; reason: string; invocationIds: string[]; note?: string; requestId?: string; runId?: string; since?: string };
 export function reportArguments(args: string[]): ReportArguments {
   if (args[0] === '--input' || args.length === 1 && args[0]!.startsWith('{')) {
     if (args[0] === '--input' && (args.length !== 2 || !args[1])) throw new Error(usage);
@@ -19,12 +19,13 @@ export function reportArguments(args: string[]): ReportArguments {
     if (args.length !== 2) throw new Error(usage);
     return { mode: 'retry', requestId: z.uuid().parse(args[1]) };
   }
-  let reason: string | undefined, note: string | undefined, requestId: string | undefined, runId: string | undefined;
+  let reason: string | undefined, note: string | undefined, requestId: string | undefined, runId: string | undefined, since: string | undefined;
   const invocationIds: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]!;
     if (flag === '-t' || flag === '--text') { if (reason !== undefined || !args[i + 1] || args[i + 1]!.startsWith('-')) throw new Error(usage); reason = args[++i]; }
     else if (flag === '-r' || flag === '--run') { if (runId) throw new Error(usage); runId = z.uuid().parse(args[++i]); }
+    else if (flag === '--since') { if (since) throw new Error(usage); since = reportWindowSchema.parse(args[++i]); }
     else if (flag === '--invocation') invocationIds.push(invocationReferenceSchema.parse(args[++i]));
     else if (flag === '--note') { if (note || !args[i + 1] || args[i + 1]!.startsWith('--')) throw new Error(usage); note = args[++i]; }
     else if (flag === '--request-id') { if (requestId) throw new Error(usage); requestId = z.uuid().parse(args[++i]); }
@@ -32,7 +33,7 @@ export function reportArguments(args: string[]): ReportArguments {
     else reason = flag;
   }
   if (!reason?.trim() || invocationIds.length > 20) throw new Error(usage);
-  return { mode: 'simple', reason, invocationIds: [...new Set(invocationIds)], note, requestId, runId };
+  return { mode: 'simple', reason, invocationIds: [...new Set(invocationIds)], note, requestId, runId, since };
 }
 
 // Match server report redaction before writing any local request or diagnostic text.
@@ -43,10 +44,12 @@ function redact(value: string) {
     .replace(/\b(?:(?:bearer|basic)\s+[^\s,;]+|(?:o11_|sk-)[a-z0-9_-]+|[a-z]{3,10}_[a-z0-9]{16,}|(?:api[ _-]?key|access[_-]?token|refresh[_-]?token|session[_-]?(?:token|id)|password|secret|token)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+))/gi, '[redacted]')
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email redacted]');
 }
-function sanitizedRequest(raw: unknown) {
+/** The CLI keeps each request's diagnostic file under its request ID, so it names one before sending. */
+type CliReport = CreateReport & { requestId: string };
+function sanitizedRequest(raw: unknown): CliReport {
   const value = createReportSchema.parse(raw);
-  return createReportSchema.parse({ ...value, reason: redact(value.reason), ...(value.intent ? { intent: redact(value.intent) } : {}),
-    toolIds: value.toolIds.map(redact), discoverQueries: value.discoverQueries.map(redact) });
+  return { ...createReportSchema.parse({ ...value, reason: redact(value.reason), ...(value.intent ? { intent: redact(value.intent) } : {}),
+    toolIds: value.toolIds.map(redact), discoverQueries: value.discoverQueries.map(redact) }), requestId: value.requestId ?? crypto.randomUUID() };
 }
 const contextSchema = z.object({ cliVersion: z.string(), walletOrigin: z.url().max(2000).optional(), cardId: z.uuid().optional(), runId: z.uuid().optional() });
 const safeReportSchema = z.object({ id: z.uuid(), status: z.string(), revision: z.number(), metadata: z.record(z.string(), z.unknown()) });
@@ -129,11 +132,11 @@ function safeReport(value: ReportDetail): z.infer<typeof safeReportSchema> {
 export async function fileReport(args: string[], options: Options) {
   const profile = options.profile ?? process.env.O11_TOOLS_PROFILE;
   const parsed = reportArguments(args), directory = await reportDirectory(profile);
-  let request: CreateReport, saved: Diagnostic | undefined;
+  let request: CliReport, saved: Diagnostic | undefined;
   if (parsed.mode === 'retry') {
     saved = await load(join(directory, parsed.requestId + '.json'));
     if (!saved || saved.request.requestId !== parsed.requestId) throw new Error('Saved report request not found');
-    request = saved.request;
+    request = { ...saved.request, requestId: parsed.requestId };
   } else if (parsed.mode === 'input') request = sanitizedRequest(options.input);
   else {
     let note = '';
@@ -144,7 +147,7 @@ export async function fileReport(args: string[], options: Options) {
     }
     request = sanitizedRequest({ requestId: parsed.requestId ?? crypto.randomUUID(), kind: 'feedback',
       reason: parsed.reason + (note ? '\n\n' + note : ''), invocationIds: parsed.invocationIds,
-      ...(parsed.runId ? { runId: parsed.runId } : {}) });
+      ...(parsed.runId ? { runId: parsed.runId } : {}), ...(parsed.since ? { since: parsed.since } : {}) });
   }
   const path = join(directory, request.requestId + '.json');
   saved ??= await load(path);

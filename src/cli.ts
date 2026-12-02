@@ -531,17 +531,22 @@ try {
       print(connected);
     } else {
       const { origin, cardId: selectedCard } = keyStdinOptions(args);
-      const config = { baseUrl: origin, apiKey: (await Bun.stdin.text()).trim() };
+      const { exchangeSetupKey } = await import('./setup-key.js');
+      const supplied = (await Bun.stdin.text()).trim();
+      const config = { baseUrl: origin, apiKey: await exchangeSetupKey(origin, supplied) };
       telemetry.wallet(origin);
+      // A traded setup key is spent, so its replacement is saved before the checks that could still fail.
+      const exchanged = config.apiKey !== supplied;
+      if (exchanged) await saveConfig(config, profile);
       const client = new ToolClient(config);
       let page = await client.cards();
       if (selectedCard) {
         while (!page.items.some(card => card.id === selectedCard)) {
-          if (!page.cursor) throw new LoginFailedError('card_not_found', `This key cannot use card ${selectedCard}. Nothing was saved.`);
+          if (!page.cursor) throw new LoginFailedError('card_not_found', `This key cannot use card ${selectedCard}.${exchanged ? '' : ' Nothing was saved.'}`);
           page = await client.cards(page.cursor);
         }
       }
-      await saveConfig(config, profile);
+      if (!exchanged) await saveConfig(config, profile);
       if (!profile && !process.env.O11_TOOLS_PROFILE) await selectDefaultCredentials();
       await (await import('./cli-install.js')).linkInstall(config.baseUrl, config.apiKey, { profile });
       telemetry.loginCompleted(false);
@@ -570,7 +575,7 @@ try {
           return verifyMcpBridge(profile, selectedCardId);
         } : undefined);
         result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, ...(profile ? { profile } : {}) };
-        if (checks.status !== 'cli_ready') process.exitCode = 2;
+        if (!checks.ready) process.exitCode = 2;
         break;
       }
       case 'doctor':

@@ -14,3 +14,9 @@ export const cliSignInValue = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 /** The prefix keeps a code from starting with `-`, which a command line would read as an option. */
 export const cliSignInCodePrefix = "cli_";
 export const cliSignInCode = z.string().regex(/^cli_[A-Za-z0-9_-]{43}$/);
+
+/**
+ * A copied setup prompt carries a setup key: a pending key that the CLI trades once at /oauth/token for its own secret
+ * on the same key record. The copied text stops working on that trade, so the agent never holds the working key.
+ */
+export const setupKeyGrantType = "urn:o11:oauth:grant-type:setup-key";

@@ -9,7 +9,9 @@ export type ProductSearchInput = z.infer<typeof productSearchInputSchema>;
 /** Sold through o11 and paid from the wallet. Pass its seller and order to get_purchase_price. */
 const sellerProductSchema = z.object({ seller: z.object({ id: z.string(), name: z.string(), website: z.string() }), title: z.string(), description: z.string(),
   /** The least one order or period can cost. Null when the seller prices each order. */
-  fromUsd: z.string().nullable(), order: z.record(z.string(), z.string()) });
+  fromUsd: z.string().nullable(),
+  /** What to send as `order`. For a seller's own code, an order it accepted in its test: change it to what the buyer wants. */
+  order: z.record(z.string(), z.json()) });
 export type SellerProduct = z.infer<typeof sellerProductSchema>;
 /** An outside shop's product. The person pays the store on its own site. */
 const storeProductSchema = z.object({
@@ -131,9 +133,17 @@ export async function shopifyProductUrl(offer: { title: string; priceMinor: stri
   return page?.origin === site.origin && page.protocol === "https:" && /^\/products\/[^/]+$/.test(page.pathname) ? `${page.origin}${page.pathname}` : null;
 }
 
+const stems = (text: string) => (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(word => word.length > 2).map(word => word.slice(0, 5));
+/** The catalog also returns loose matches, such as rings for "E2E Plans". Keep products that share a word with the search. */
+export function matchesQuery(query: string, title: string) {
+  const wanted = new Set(stems(query));
+  return !wanted.size || stems(title).some(stem => wanted.has(stem));
+}
+
 /** Outside stores, with each product's own page where it can be found. Those rank first. */
 export async function searchStores(input: ProductSearchInput, request: typeof fetch = fetch): Promise<StoreProduct[]> {
-  const offers = (await searchCatalog(input, request)).filter(offer => offer.available).slice(0, input.limit * 2);
+  const offers = (await searchCatalog(input, request)).filter(offer => offer.available && matchesQuery(input.query, `${offer.title} ${offer.variant ?? ""}`))
+    .slice(0, input.limit * 2);
   const links: (string | null)[] = [], until = Date.now() + linksMs;
   let next = 0;
   await Promise.all(Array.from({ length: linksAtOnce }, async () => {

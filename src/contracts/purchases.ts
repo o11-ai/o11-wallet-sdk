@@ -172,6 +172,8 @@ export const purchasePageSchema = z.object({ items: z.array(purchaseSummarySchem
 /** A seller's current price. `price` is null until the order names an offer, or when the seller quotes each order. */
 export const purchasePriceSchema = z.object({
   seller: z.object({ id: z.string(), name: z.string(), description: z.string(), website: z.string(), orderHelp: z.string().nullable(),
+    /** An order the seller accepted in its test. Change it to what the buyer wants. */
+    exampleOrder: z.record(z.string(), z.json()).nullable(),
     account: z.enum(["none", "person", "workspace"]), termsUrl: z.string().nullable(), shares: z.array(z.string()) }),
   offers: z.array(z.record(z.string(), z.unknown())),
   price: purchaseTermsSchema.nullable(), priceId: z.string().nullable(),

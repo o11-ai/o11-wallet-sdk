@@ -8,6 +8,10 @@ export const reportKindSchema = z.enum(reportKinds);
 export const reportStatusSchema = z.enum(reportStatuses);
 export const reportOutcomeSchema = z.enum(['none', 'acknowledged', 'provider_issue', 'input_issue', 'no_issue', 'other']);
 const text = (maximum: number) => z.string().trim().min(1).max(maximum);
+export const reportWindowMinutes = (value: string) => Number(value.slice(0, -1)) * (value.endsWith('h') ? 60 : 1);
+/** A look-back window such as 30m or 2h, at most 24 hours. */
+export const reportWindowSchema = z.string().regex(/^[1-9]\d{0,3}[mh]$/, 'Use minutes or hours, such as 30m or 2h.')
+  .refine(value => reportWindowMinutes(value) <= 24 * 60, 'Use a window of at most 24h.');
 const references = {
   runId: z.uuid().optional(),
   invocationIds: z.array(invocationReferenceSchema).max(20).default([]),
@@ -17,8 +21,12 @@ const references = {
   toolIds: z.array(text(250)).max(20).default([])
     .describe("Catalog tool IDs from discover or inspect, such as o11:exa:exa#contents. Not MCP tool names like create_report."),
   discoverQueries: z.array(text(500)).max(8).default([]),
+  since: reportWindowSchema.optional()
+    .describe('Attach this connection\'s calls and refused operations on this card from this window (up to 100 each), such as 30m or 2h (at most 24h). With no runId, invocationIds or since, a new report attaches the last 30 minutes.'),
 };
-export const createReportSchema = z.strictObject({ requestId: z.uuid(), kind: reportKindSchema,
+/** Like call's idempotencyKey: o11 generates one when omitted and returns it, for an identical retry. */
+const requestIdSchema = z.uuid().optional();
+export const createReportSchema = z.strictObject({ requestId: requestIdSchema, kind: reportKindSchema,
   reason: text(4000), intent: text(2000).optional(), ...references,
 }).refine(value => value.kind !== 'dispute' || value.invocationIds.length > 0,
   { message: 'A dispute needs at least one invocation from this connection and card.', path: ['invocationIds'] });
@@ -26,7 +34,7 @@ export const getReportSchema = z.strictObject({ id: z.uuid(), historyCursor: z.s
 export const listReportsSchema = z.strictObject({ status: z.union([reportStatusSchema, z.literal('all')]).default('all'),
   kind: z.union([reportKindSchema, z.literal('all')]).default('all'), cursor: z.string().max(1000).optional(),
   limit: z.number().int().min(1).max(50).default(25) });
-export const addReportInfoSchema = z.strictObject({ id: z.uuid(), requestId: z.uuid(),
+export const addReportInfoSchema = z.strictObject({ id: z.uuid(), requestId: requestIdSchema,
   expectedRevision: z.number().int().positive(), message: text(4000), ...references });
 export const reportInvocationSchema = z.object({ id: z.uuid(), shortId: invocationShortIdSchema.optional(), toolId: z.string(), provider: z.string(), state: z.string(),
   reservedMicros: z.string(), billedMicros: z.string().nullable(), createdAt: z.iso.datetime(),
@@ -44,17 +52,21 @@ export const reportEvidenceSchema = z.object({ discoverQueries: z.array(z.string
   searchIds: z.array(z.uuid()), toolIds: z.array(z.string()), invocations: z.array(reportInvocationSchema),
   runs: z.array(z.object({ runId: z.uuid(), attachedCount: z.number().int().nonnegative().max(20),
     truncated: z.boolean() })).default([]),
+  windows: z.array(z.object({ since: z.string(), from: z.iso.datetime(), to: z.iso.datetime(),
+    attachedCount: z.number().int().nonnegative(), requestCount: z.number().int().nonnegative(), truncated: z.boolean() })).default([]),
   requests: z.array(reportRequestSchema).default([]) });
 export const reportSummarySchema = z.object({ id: z.uuid(), kind: reportKindSchema, status: reportStatusSchema,
   revision: z.number().int().positive(), reason: z.string(), intent: z.string().nullable(), organizationId: z.string().optional(),
   cardId: z.uuid(), reporterId: z.string().optional(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
   publicResolution: z.string().nullable(), outcome: reportOutcomeSchema, invocationCount: z.number().int().nonnegative(),
-  workspaceName: z.string().nullable().optional(), cardName: z.string().nullable().optional(), reporterName: z.string().nullable().optional() });
+  workspaceName: z.string().nullable().optional(), workspaceLogo: z.string().nullable().optional(), cardName: z.string().nullable().optional(), reporterName: z.string().nullable().optional() });
 export const reportEventSchema = z.object({ id: z.uuid(), kind: z.enum(['created', 'context_added', 'moderated']),
-  createdAt: z.iso.datetime(), actorType: z.enum(['agent', 'staff']), message: z.string().nullable(),
+  createdAt: z.iso.datetime(), actorType: z.enum(['agent', 'person', 'staff']), message: z.string().nullable(),
   status: reportStatusSchema.optional(), revision: z.number().int().positive(), outcome: reportOutcomeSchema.optional(),
   internalNote: z.string().nullable().optional(), actorId: z.string().optional(), actorEmail: z.string().optional() });
-export const reportDetailSchema = reportSummarySchema.extend({ evidence: reportEvidenceSchema, history: z.array(reportEventSchema),
+export const reportDetailSchema = reportSummarySchema.extend({
+  /** The create_report or add_report_info request this answers, as sent or generated; absent on reads. */
+  requestId: z.uuid().optional(), evidence: reportEvidenceSchema, history: z.array(reportEventSchema),
   historyCursor: z.string().nullable().default(null),
   currentInvocations: z.array(reportInvocationSchema.extend({ observedAt: z.iso.datetime() })).default([]) });
 export const reportPageSchema = z.object({ items: z.array(reportSummarySchema), cursor: z.string().nullable(), total: z.number().int().nonnegative() });
@@ -73,12 +85,12 @@ export const reportAdminInputSchema = z.discriminatedUnion('action', [reportAdmi
   reportAdminGetSchema, reportAdminUpdateSchema]);
 export const reportOperationSchemas = { create_report: createReportSchema, get_report: getReportSchema,
   list_reports: listReportsSchema, add_report_info: addReportInfoSchema };
-export const reportReasonInstructions = 'Report each distinct problem when observed, including free calls and issues followed by a successful workaround; proof of a bug is not required. A short symptom is enough. When installed CLI help supports it, use report -t "what went wrong" -r RUN_UUID to attach that run, or --invocation SHORT_ID_OR_UUID for a call; --note FILE is optional. The CLI generates the request ID, saves a private sanitized diagnostic file automatically, and attaches canonical server evidence. Use report --retry REQUEST_UUID to recover an uncertain submission. JSON/MCP callers can send a short reason and owned invocationIds or an advertised runId. Add useful observations already known, but do not require a long checklist before filing. Separate observed facts from suspected causes; keep unknown causes unknown. Never copy conversations, original prompts, credentials, raw provider bodies or secret logs. Do not rerun providers, spend, switch accounts or start a new login solely to report. Continue independent authorized work.';
+export const reportReasonInstructions = 'Report a problem once you have confirmed it is a real defect: your input and tool choice were right, and the receipt shows the failure or it happens again. Expected outcomes are not defects: no match, empty results, or an input error you caused and fixed. File one report per distinct problem, not per retry, at the end of the task or when it blocks you. Say what you expected and what happened; leave the cause unknown unless the evidence shows it. o11 attaches the evidence: o11 report -t "what went wrong" attaches this connection\'s calls and refused operations on this card from the last 30 minutes, up to 100 each; add --since 2h for a longer window, -r RUN_UUID for one run, or --invocation ID for one call. MCP and JSON callers send reason with optional since, runId or invocationIds. Never paste conversations, prompts, credentials or provider output. Do not spend only to file a report. Continue other work.';
 export const reportOperationDescriptions = {
-  create_report: `${reportReasonInstructions} Use feedback for catalog, setup or platform problems; dispute for unusable results after checking the inputs and tool. Reuse one report requestId for identical retries; disputes require owned invocationIds. This does not issue a refund.`,
+  create_report: `${reportReasonInstructions} Use feedback for catalog, setup or platform problems; dispute for unusable results after checking the inputs and tool. requestId is optional: o11 generates one and returns it; reuse it only for an identical retry. Disputes require owned invocationIds. This does not issue a refund.`,
   get_report: 'Read this connection and card’s report, original evidence and current invocation summaries. Follow historyCursor with the same report ID for older public updates. Internal staff notes are private.',
   list_reports: 'List this connection and card’s reports. Follow cursor for more.',
-  add_report_info: 'Add a redacted reply or owned evidence to an existing report. Reuse requestId for retries and supply the current expectedRevision.',
+  add_report_info: 'Add a redacted reply or owned evidence to an existing report. requestId is optional: o11 generates one and returns it; reuse it only for an identical retry. Supply the current expectedRevision.',
 };
 export type CreateReport = z.infer<typeof createReportSchema>;
 export type ReportEvidence = z.infer<typeof reportEvidenceSchema>;

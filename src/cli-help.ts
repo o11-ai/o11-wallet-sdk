@@ -190,7 +190,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   keys: `  add -l LABEL [--server URL] --key-stdin\n  ${optionalServer}\n  list\n  activate -l LABEL\n  remove -l LABEL [-f]`,
   purchases: purchaseHelp,
   resources: '  list [-p PROVIDER] [-t TYPE] [-s STATE] [-l LIMIT] [--cursor CURSOR]\n  get RESOURCE_ID\n  events RESOURCE_ID [-l LIMIT] [--cursor CURSOR]\n  release RESOURCE_ID [-y]',
-  report: '  --invocation ID, --run UUID, --note FILE, --request-id UUID\n  --retry REQUEST_UUID resumes the saved report.',
+  report: '  Attaches this connection\'s calls and refused operations from the last 30 minutes.\n  --since 2h for a longer window (up to 24h), --run UUID for one run, --invocation ID for one call\n  --note FILE, --request-id UUID\n  --retry REQUEST_UUID resumes the saved report.',
   avatar: `  clone --name NAME [--provider captions|heygen|runway] [--connection ID] [--no-open] [--no-wait]
     Prints a link to record a talking video (90 seconds by default), opens it and waits for the take.
     --script TEXT, --seconds 5-120. --collect video|voice|photos (repeat or comma-separate) and --photos 1-5

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.70
+
+**Changed**
+- Report history accepts `actorType: "person"` for feedback someone sends from the o11 website.
+
+## 0.1.69
+
+**Changed**
+- `o11 report -t "symptom"` attaches this connection's calls and refused operations from the last 30 minutes, failed and unknown calls first, up to 100 of each. `--since 2h` widens the window up to 24 hours. `-r RUN_UUID` and `--invocation ID` still attach a run or named calls instead.
+
+## 0.1.68
+
+**Changed**
+- `login --key-stdin` trades a copied setup key for the CLI's own saved key, so the copied key stops working once used. Other keys are saved as given.
+- `setup --verify-mcp` folds the bridge check into `status`: `cli_and_mcp_bridge_ready`, or `mcp_bridge_failed` with exit code 2. The result has a `ready` field.
+- `o11 report` no longer needs a `requestId` in JSON input. The CLI makes one and returns it.
+
 ## 0.1.67
 
 **New**

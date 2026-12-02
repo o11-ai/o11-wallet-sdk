@@ -9,16 +9,19 @@ export async function setupStatus(client: Pick<ToolClient, 'doctor' | 'connectio
   const mcpBridge: BridgeCheck = verifyBridge ? await verifyBridge('cardId' in cli ? cli.cardId : undefined) : { status: 'skipped' };
   const cliReady = 'ready' in cli && cli.ready === true && permissions.permissions.runTools;
   const blocked = !permissions.permissions.runTools || ('ready' in cli && cli.ready === false && (!('readinessKnown' in cli) || cli.readinessKnown !== false)) || 'chooseCard' in cli;
-  const status = blocked ? 'action_required' : !cliReady ? 'verification_incomplete' : 'cli_ready';
+  // The status names everything this run verified: a requested bridge check that failed is not a ready setup.
+  const status = blocked ? 'action_required' : !cliReady ? 'verification_incomplete'
+    : mcpBridge.status === 'failed' ? 'mcp_bridge_failed' : mcpBridge.status === 'verified' ? 'cli_and_mcp_bridge_ready' : 'cli_ready';
+  const ready = status === 'cli_ready' || status === 'cli_and_mcp_bridge_ready';
   return {
-    schemaVersion: 1 as const, status,
+    schemaVersion: 1 as const, status, ready,
     checks: { cli, permissions, mcpBridge,
       currentAgentMcp: { status: 'unverified' as const, reason: 'host_session_check_required' as const,
         message: 'If using MCP, call a read-only wallet tool in the current agent session. CLI access is already checked separately.' },
       firstTask: { status: 'not_started' as const } },
     nextAction: !permissions.permissions.runTools ? 'review_connection_permissions' : blocked ? ('chooseCard' in cli ? 'choose_card' : 'review_wallet_controls')
-      : !cliReady ? 'verify_cli_readiness' : 'choose_task',
+      : !cliReady ? 'verify_cli_readiness' : status === 'mcp_bridge_failed' ? 'repair_mcp_bridge' : 'choose_task',
     instructions: onboardingCompletionInstructions,
-    ...(status === 'cli_ready' ? { starterPrompts: onboardingStarterPrompts } : {}),
+    ...(ready ? { starterPrompts: onboardingStarterPrompts } : {}),
   };
 }
