@@ -20,14 +20,15 @@ export const purchaseHelp = `${Object.values(purchaseUsage).map(usage => `  ${us
   Find a seller with search, send its order to price, then pass the priceId to buy. If the price rises or the terms
   change, nothing is bought. price with no order shows what the seller sells.
   Without --price-id, the maximum is the only price limit. Sellers that quote each order give no priceId. For a
-  quote, nothing is bought until the seller's price is accepted. Get a person's agreement before accepting it.
+  quote, nothing is bought until the seller's price is accepted. Check it fits what the user asked for first.
   search also lists outside stores. Those are paid by a person on the store's own site.
   --maximum  The most it can cost, such as 20.00. Plans that can renew daily, monthly or yearly reset every billing
     period, so this is the most per period. For one total, use --resets never. Everything else has one total.
   --auto-renew  off unless you turn it on. Renewals stay within the maximum and the card's rules.
   --idempotency-key (buy) and --operation-id (update) make a retry safe. Without one, a new one is made and shown
     before it is sent. To retry, run the same command with the same one. Use a new one for anything new.
-  If someone needs to review it, approvalUrl is their link. They approve it in o11, never here.
+  Buying accepts the seller's terms for the user. Above the card's purchase limit, or with too little added money
+  (price shows funding), it is refused and nothing is bought.
   --delivery-profile uses delivery details saved in o11. Only some sellers need delivery details.
   update --order replaces the whole order, to change its size or seats. Get its price first with
     price SELLER --order NEW_ORDER --purchase PURCHASE_ID, then add that priceId as --price-id. If that price rises or
@@ -37,7 +38,7 @@ export const purchaseHelp = `${Object.values(purchaseUsage).map(usage => `  ${us
   update --problem-solved closes a problem you reported.
   cancel ends it when the paid period ends, or --now. One-time and paused purchases end now.
   list --open leaves out purchases that have ended. --cursor takes the nextCursor the last list printed.
-  Exit code 2 means a person needs to review it, or the purchase failed.
+  Exit code 2 means the purchase failed, or an older purchase still waits for a review in o11.
   Example: o11 purchases buy acme --order '{"offer":"pro"}' --price-id ID --maximum 20.00`;
 
 const valueFlags: Record<Action, readonly string[]> = {
@@ -97,12 +98,12 @@ export class PurchaseRequestError extends Error {
 }
 
 const maximumOnly = 'No price ID was sent, so the maximum is the only price limit.';
-const quoteRule = 'nothing is bought until the seller\'s price is accepted. Get a person\'s agreement before accepting it.';
+const quoteRule = 'nothing is bought until the seller\'s price is accepted. Check it fits what the user asked for first.';
 
-/** Only a signed-in person can approve, so a purchase that needs one prints their link and stops. */
+/** Only a purchase made before buying became automatic can still wait for a review in o11. */
 function shown<Purchase extends PurchaseSummary>(purchase: Purchase) {
   return { result: { ...purchase, ...(purchase.approvalUrl
-    ? { next: 'A person needs to review this. Give them approvalUrl, then check this purchase again.' } : {}) },
+    ? { next: 'This older purchase waits for a review in o11. Check it again later.' } : {}) },
   exitCode: purchase.approvalUrl || purchase.outcome === 'failed' ? 2 : 0 };
 }
 

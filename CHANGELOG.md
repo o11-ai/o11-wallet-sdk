@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.71
+
+**Changed**
+- Buying accepts the seller's terms for you and never returns an approval link; a maximum above the card's limit is refused.
+- `get_purchase_price` returns `funding` (whether the wallet can pay and what to add). `test: true` makes a test purchase from the seller's own workspace, with no money moved.
+
 ## 0.1.70
 
 **Changed**
