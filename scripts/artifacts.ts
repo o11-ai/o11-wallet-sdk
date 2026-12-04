@@ -60,7 +60,8 @@ export function inspectSourceImports(files: Map<string, Uint8Array>) {
     }
   }
 }
-export function inspectArchive(bytes: Uint8Array, version: string, expectedFiles: readonly string[] = reviewedFiles) {
+/** Reads an npm package archive. Every file must be on the allowlist, public, and there exactly once. */
+export function readArchive(bytes: Uint8Array, expectedFiles: readonly string[]) {
   const tar = gunzipSync(bytes, { maxOutputLength: 16 * 1024 * 1024 });
   const files = new Map<string, Buffer>();
   for (let offset = 0; offset + 512 <= tar.length;) {
@@ -84,6 +85,13 @@ export function inspectArchive(bytes: Uint8Array, version: string, expectedFiles
     offset += 512 + Math.ceil(size / 512) * 512;
   }
   if (expectedFiles.some(path => !files.has(path))) throw new Error('Incomplete wallet archive.');
+  return files;
+}
+/** What npm must serve: each file's path and SHA-256. Archive timestamps and order don't count. */
+export const archiveDigest = (files: Map<string, Uint8Array>) =>
+  sha256(JSON.stringify([...files].sort(([a], [b]) => a.localeCompare(b)).map(([path, content]) => [path, sha256(content)])));
+export function inspectArchive(bytes: Uint8Array, version: string, expectedFiles: readonly string[] = reviewedFiles) {
+  const files = readArchive(bytes, expectedFiles);
   inspectSourceImports(files);
   const manifest = JSON.parse(files.get('package.json')!.toString()) as {
     name?: string; version?: string; private?: boolean; bin?: Record<string, string>; dependencies?: Record<string, string>;
@@ -91,5 +99,5 @@ export function inspectArchive(bytes: Uint8Array, version: string, expectedFiles
   if (manifest.name !== packageName || manifest.version !== version || manifest.private === true
     || manifest.bin?.o11 !== './cli.js' || Object.keys(manifest.bin ?? {}).length !== 1 || manifest.dependencies?.zod !== '4.6.5'
     || Object.values(manifest.dependencies).some(value => value.startsWith('workspace:'))) throw new Error('Wallet package identity mismatch.');
-  return { files, digest: sha256(JSON.stringify([...files].sort(([a], [b]) => a.localeCompare(b)).map(([path, content]) => [path, sha256(content)]))) };
+  return { files, digest: archiveDigest(files) };
 }

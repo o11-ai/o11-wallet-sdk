@@ -4,7 +4,11 @@ import { inspectArchive, integrity, packageName } from './artifacts';
 const registry = 'https://registry.npmjs.org';
 const maximumBytes = 16 * 1024 * 1024;
 export type NpmRequest = (url: string, init: RequestInit) => Promise<Response>;
-export type Release = { version: string; digest: string };
+/** A package this repository publishes, and how to read its reviewed files out of an archive. */
+export type NpmPackage = { name: string; inspect: (bytes: Uint8Array, version: string) => { digest: string } };
+export const sdkPackage: NpmPackage = { name: packageName, inspect: inspectArchive };
+/** Without a target, the release is @o11/sdk's. */
+export type Release = { version: string; digest: string; target?: NpmPackage };
 
 /** No usable answer yet: a network fault, an error status, or a file npm has not finished saving. Safe to try again. */
 export class NpmUnavailable extends Error {}
@@ -44,23 +48,28 @@ async function download(url: string, label: string, request: NpmRequest): Promis
 }
 
 /** False when npm does not have this version. Throws when npm has it with different files. */
-export async function matchesNpm({ version, digest }: Release, request: NpmRequest = fetch): Promise<boolean> {
-  const metadata = await download(`${registry}/${encodeURIComponent(packageName)}/${version}`, 'lookup', request);
+export async function matchesNpm({ version, digest, target = sdkPackage }: Release, request: NpmRequest = fetch): Promise<boolean> {
+  const metadata = await download(`${registry}/${encodeURIComponent(target.name)}/${version}`, 'lookup', request);
   if (!metadata) return false;
   const value = JSON.parse(metadata.toString()) as { name?: string; version?: string; dist?: { tarball?: string; integrity?: string } };
-  if (value.name !== packageName || value.version !== version
-    || value.dist?.tarball !== `${registry}/${packageName}/-/sdk-${version}.tgz`) throw new Error('Unexpected npm package identity.');
+  if (value.name !== target.name || value.version !== version
+    || value.dist?.tarball !== `${registry}/${target.name}/-/${target.name.split('/').pop()}-${version}.tgz`) throw new Error('Unexpected npm package identity.');
   const archive = await download(value.dist.tarball, 'package download', request);
   // npm can list a version shortly before its file can be downloaded.
   if (!archive) throw new NpmUnavailable('npm lists this version, but its file is not ready.');
-  if (integrity(archive) !== value.dist.integrity || inspectArchive(archive, version).digest !== digest)
-    throw new Error('This version contains different files on npm. Bump the SDK version before publishing.');
+  if (integrity(archive) !== value.dist.integrity || target.inspect(archive, version).digest !== digest)
+    throw new Error(`This version contains different files on npm. Bump the ${target.name} version before publishing.`);
   return true;
+}
+
+/** False until anyone has published the package. A new package's first version is published by an npm owner. */
+export async function npmHasPackage(name: string, request: NpmRequest = fetch): Promise<boolean> {
+  return await download(`${registry}/${encodeURIComponent(name)}`, 'package lookup', request) !== null;
 }
 
 /** Waits until npm serves exactly these files. */
 export function waitForNpm(release: Release, milliseconds: number, request: NpmRequest = fetch, pause?: (ms: number) => Promise<void>) {
   return retry(async () => {
-    if (!await matchesNpm(release, request)) throw new NpmUnavailable(`npm does not have ${packageName}@${release.version} yet.`);
+    if (!await matchesNpm(release, request)) throw new NpmUnavailable(`npm does not have ${(release.target ?? sdkPackage).name}@${release.version} yet.`);
   }, milliseconds, pause);
 }

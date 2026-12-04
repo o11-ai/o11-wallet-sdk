@@ -1,0 +1,323 @@
+openapi: 3.1.0
+info:
+  title: o11 seller endpoint
+  version: "1"
+  description: |
+    Build this one endpoint to sell on o11 with your own code, in any language. o11 calls it. The full
+    rules for saving operations and for money are at https://docs.o11.ai/sell-with-code/.
+servers:
+  - url: https://api.example.com
+    description: Your own public HTTPS address. o11 doesn't follow redirects.
+paths:
+  /o11:
+    post:
+      operationId: answerO11
+      summary: Answer one of the five o11 actions
+      description: |
+        `action` says which: Price, Buy, Check, Update or End. Check the pass before you read the JSON. The body can be up
+        to 256 KB. Price and Check have 10 seconds, and the others have 30. Retries send exactly the same bytes with a
+        new pass. Ignore fields you don't know.
+
+        Buy's number is its `purchaseId`. Update and End use their `operationId`. Save the number, the buyer ID and a
+        SHA-256 hash of the body before you start anything, in one step. Run each number at most once.
+      parameters:
+        - $ref: "#/components/parameters/BuyerPass"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Request"
+      responses:
+        "200":
+          description: |
+            Price returns `Terms`. Buy, Update and End return `State`. Check returns `State`, or `NotFound` when this
+            buyer has no such purchase. An exact repeat of Buy, Update or End returns the first saved answer. Keep it
+            under 256 KB.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Terms"
+                  - $ref: "#/components/schemas/State"
+                  - $ref: "#/components/schemas/NotFound"
+        "400":
+          description: The request isn't valid. Nothing was started or changed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "401":
+          description: The pass is missing, isn't valid, or is for a different request. Nothing was started or changed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "404":
+          description: |
+            Update and End only. This buyer has no such purchase. Give exactly the same answer when it belongs to someone
+            else. Check returns a 200 with `not_found` instead.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "405":
+          description: The request isn't a POST.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "409":
+          description: This operation, or the Buy it needs, is still running. o11 asks again.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "413":
+          description: The body is over 256 KB.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "422":
+          description: |
+            A clear no. You refused it, it's a Buy after its `startBy` time, or its number was already used for a
+            different request or buyer. Nothing new was started or changed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "429":
+          $ref: "#/components/responses/Later"
+        "500":
+          description: Something went wrong, and it may have worked. Don't include any details. o11 asks again.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+        "503":
+          $ref: "#/components/responses/Later"
+components:
+  parameters:
+    BuyerPass:
+      name: O11-Buyer-Pass
+      in: header
+      required: true
+      schema: { type: string }
+      description: |
+        A signed JWT that works for this one request, for 60 seconds. Allow up to 30 seconds of clock difference.
+
+        - Accept only `alg: ES256` and `typ: o11-buyer-pass+jwt`.
+        - Find `kid` in https://go.o11.ai/.well-known/o11-buyer-keys.json. Keep the keys for at most 5 minutes. Ignore
+          `jwk`, `jku` and `x5u`. If the keys can't be read, answer 503.
+        - Your seller ID is 1 to 80 lowercase letters, digits, `_` and `-`. It starts with a letter or digit.
+        - All of these must be there: `iss` (`https://go.o11.ai`), `aud` (`urn:o11:seller:<your seller ID>`), `sub`
+          (`buyer.id`), `iat`, `exp`, `jti`, `act` (`action`), `ver` (`version`), `htm` (`POST`), `htu` (the exact address
+          in your settings, never the Host header) and `bsh` (the base64url SHA-256 of the exact body, with no padding).
+        - `pid` is `purchaseId`. `oid` is `operationId`, or `purchaseId` for Buy. `adr` is `buyer.address`. Each must match
+          the body, and must be missing when the body doesn't have it.
+  responses:
+    Later:
+      description: Not now, or you aren't sure whether it happened. o11 tries again later, after the `Retry-After` time if there is one.
+      headers:
+        Retry-After: { schema: { type: string }, description: Seconds or an HTTP date. o11 waits an hour at most. }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Request:
+      oneOf:
+        - $ref: "#/components/schemas/PriceRequest"
+        - $ref: "#/components/schemas/BuyRequest"
+        - $ref: "#/components/schemas/CheckRequest"
+        - $ref: "#/components/schemas/UpdateRequest"
+        - $ref: "#/components/schemas/EndRequest"
+      discriminator:
+        propertyName: action
+        mapping:
+          price: "#/components/schemas/PriceRequest"
+          buy: "#/components/schemas/BuyRequest"
+          check: "#/components/schemas/CheckRequest"
+          update: "#/components/schemas/UpdateRequest"
+          end: "#/components/schemas/EndRequest"
+    PriceRequest:
+      description: Return today's price for this order. Save nothing.
+      type: object
+      required: [version, buyer, action, order]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        buyer: { $ref: "#/components/schemas/Buyer" }
+        test: { $ref: "#/components/schemas/Test" }
+        action: { type: string, const: price }
+        order: { $ref: "#/components/schemas/Order" }
+        delivery: { $ref: "#/components/schemas/Delivery" }
+    BuyRequest:
+      description: Start it once. The same purchase number always means the same purchase.
+      type: object
+      required: [version, buyer, action, purchaseId, order, terms, limit, startBy]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        buyer: { $ref: "#/components/schemas/Buyer" }
+        test: { $ref: "#/components/schemas/Test" }
+        action: { type: string, const: buy }
+        purchaseId: { type: string, format: uuid }
+        order: { $ref: "#/components/schemas/Order" }
+        delivery: { $ref: "#/components/schemas/Delivery" }
+        terms:
+          description: The terms the buyer agreed to. Use them for the price.
+          $ref: "#/components/schemas/Terms"
+        limit:
+          description: The most `total` can ever be, until an Update raises it.
+          $ref: "#/components/schemas/Usd"
+        paidUntil: { type: string, format: date-time, description: Stop or pause it at this time unless an Update moves it. }
+        startBy: { type: string, format: date-time, description: "Never start it at or after this time. Every retry has the same one. Keep your clock within 30 seconds: 60 seconds after this, o11 trusts `not_found`." }
+    CheckRequest:
+      description: Return the purchase's full state now. Start and change nothing.
+      type: object
+      required: [version, buyer, action, purchaseId]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        buyer: { $ref: "#/components/schemas/Buyer" }
+        test: { $ref: "#/components/schemas/Test" }
+        action: { type: string, const: check }
+        purchaseId: { type: string, format: uuid }
+    UpdateRequest:
+      description: |
+        Make every change in `change` together, once, or refuse them all. o11 takes any valid state as confirmation that
+        all of them were made. If you aren't sure, such as after a crash, answer 503 and change nothing.
+      type: object
+      required: [version, buyer, action, purchaseId, operationId, change]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        buyer: { $ref: "#/components/schemas/Buyer" }
+        test: { $ref: "#/components/schemas/Test" }
+        action: { type: string, const: update }
+        purchaseId: { type: string, format: uuid }
+        operationId: { type: string, format: uuid }
+        change:
+          type: object
+          properties:
+            limit:
+              description: The new limit for the whole purchase. It replaces the old one, and isn't added to it.
+              $ref: "#/components/schemas/Usd"
+            paidUntil: { type: string, format: date-time, description: "The new paid-until time. A later one is a renewal. Report each period's price before the next renewal." }
+            order:
+              description: The whole new order, such as a new size.
+              $ref: "#/components/schemas/Order"
+            terms:
+              description: The new agreed terms.
+              $ref: "#/components/schemas/Terms"
+            pause: { type: boolean, const: true }
+            resume: { type: boolean, const: true }
+    EndRequest:
+      description: End it now, or at `paidUntil`. If that takes a while, return the state now and let Check confirm it.
+      type: object
+      required: [version, buyer, action, purchaseId, operationId, when]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        buyer: { $ref: "#/components/schemas/Buyer" }
+        test: { $ref: "#/components/schemas/Test" }
+        action: { type: string, const: end }
+        purchaseId: { type: string, format: uuid }
+        operationId: { type: string, format: uuid }
+        when: { type: string, enum: [now, period_end] }
+    Version: { type: number, const: 1 }
+    Test:
+      type: boolean
+      const: true
+      description: |
+        o11's own test, when you run it, and one Check every day once you're approved. Follow every rule, but never
+        charge or ship: there's no real buyer or money. It's part of the body hash, so a repeat with a different value is a 422.
+    Buyer:
+      type: object
+      required: [id, account]
+      properties:
+        id: { type: string, minLength: 16, maxLength: 64, description: "Random and different for every seller. Use it as your account ID. Until a buyer's first purchase, each Price has a temporary one. Buy has the real one." }
+        account: { type: string, enum: [person, workspace] }
+        address: { type: string, format: email, description: "The buyer's o11 address, only with Price and Buy, and only when you're approved to get one. Price has none until the buyer's first purchase. Never their real email. o11's setup test always uses the same one." }
+    Order:
+      type: object
+      description: What to buy, in your own words. Under 16 KB.
+      propertyNames: { type: string, minLength: 1, maxLength: 64 }
+      additionalProperties: { $ref: "#/components/schemas/Json" }
+    Delivery:
+      type: object
+      additionalProperties: false
+      properties:
+        address:
+          type: object
+          additionalProperties: false
+          required: [name, line1, city, state, postalCode, country]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 200 }
+            line1: { type: string, minLength: 1, maxLength: 300 }
+            line2: { type: string, maxLength: 200 }
+            city: { type: string, minLength: 1, maxLength: 120 }
+            state: { type: string, pattern: '^[A-Z]{2}$' }
+            postalCode: { type: string, pattern: '^\d{5}(-\d{4})?$' }
+            country: { type: string, const: US }
+        phone: { type: string, pattern: '^\+1\d{10}$' }
+        instructions: { type: string, maxLength: 1000 }
+    Terms:
+      type: object
+      description: |
+        `maximum` must be above zero, and `total` can't be above it. Something that renews needs a `period`, and can't be
+        charged on `delivery`.
+      required: [title, charge, currency, maximum, expiresAt]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        summary: { type: string, maxLength: 1000 }
+        kind: { type: string, enum: [service, work, goods, resellable], default: service }
+        charge:
+          type: string
+          enum: [period_start, usage, delivery]
+          description: "`period_start` is the whole price when it starts. `usage` is as it's used. `delivery` is after it arrives."
+        currency: { type: string, const: USD }
+        maximum:
+          description: The most one period can cost, or the most the whole order can cost.
+          $ref: "#/components/schemas/Usd"
+        total:
+          description: The exact price, when you already know it.
+          $ref: "#/components/schemas/Usd"
+        lines: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/Line" } }
+        period:
+          type: object
+          required: [every, count]
+          properties:
+            every: { type: string, enum: [hour, day, month, year] }
+            count: { type: integer, minimum: 1, maximum: 365 }
+        renews: { type: boolean, default: false }
+        dueAt: { type: string, format: date-time }
+        problemHours: { type: integer, minimum: 0, maximum: 2160, description: "Hours the buyer has to report a problem after delivery, before o11 charges." }
+        policy: { type: string, maxLength: 2000 }
+        quoteId: { type: string, maxLength: 200, description: Your own reference for this price. It comes back with Buy. }
+        expiresAt: { type: string, format: date-time, description: When this price stops being offered. }
+    State:
+      type: object
+      description: The purchase's full state now. A higher `report` replaces every earlier one.
+      required: [report, status, total, currency]
+      properties:
+        report: { type: integer, minimum: 1, maximum: 9007199254740991, description: Raise it whenever anything here changes. Never lower it or use it twice. }
+        status: { type: string, enum: [pending, active, paused, delivered, ended, cancelled, failed] }
+        total:
+          description: Everything owed so far, after refunds, for the whole purchase. Never above the limit. o11 doesn't pay anything above it.
+          $ref: "#/components/schemas/Usd"
+        currency: { type: string, const: USD }
+        orderId: { type: string, minLength: 1, maxLength: 200 }
+        limit:
+          description: The limit you are enforcing now.
+          $ref: "#/components/schemas/Usd"
+        paidUntil: { type: string, format: date-time, description: The paid-until time you are enforcing now. }
+        items:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [id, type]
+            properties:
+              id: { type: string, minLength: 1, maxLength: 500 }
+              type: { type: string, minLength: 1, maxLength: 63 }
+              name: { type: string, maxLength: 200 }
+        result: { $ref: "#/components/schemas/Json" }
+        receiptUrl: { type: string, format: uri, pattern: '^https://', maxLength: 2000 }
+        message: { type: string, maxLength: 2000 }
+        lines: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Line" } }
+    NotFound:
+      type: object
+      description: |
+        Check only. This buyer has no such purchase, or it surely never started and never can. Never use it while a Buy
+        may be running, or when you aren't sure. Once o11 sends a Check at least 60 seconds after `startBy`, this means the
+        purchase never started, and the buyer gets their money back.
+      required: [status]
+      properties:
+        status: { type: string, const: not_found }
+    Line:
+      type: object
+      required: [label, amount]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 120 }
+        amount: { $ref: "#/components/schemas/Usd" }
+    Usd:
+      type: string
+      pattern: '^(0|[1-9]\d{0,8})(\.\d{1,6})?$'
+      examples: ["12.50"]
+    Json:
+      description: Any JSON value.
+    Problem:
+      type: object
+      properties:
+        message: { type: string, description: A short reason. The buyer may see the first 300 characters of a refusal. }

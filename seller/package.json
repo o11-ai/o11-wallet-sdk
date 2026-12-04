@@ -1,0 +1,59 @@
+{
+  "name": "@o11/seller",
+  "version": "0.1.0",
+  "description": "Sell on o11 from your own backend: check each O11-Buyer-Pass, answer price, buy, check, update and end, and test your seller.",
+  "keywords": [
+    "o11",
+    "seller",
+    "agents",
+    "payments",
+    "webhooks"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://docs.o11.ai/sell-with-code/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/o11-ai/o11-wallet-sdk.git",
+    "directory": "seller"
+  },
+  "bugs": {
+    "url": "https://github.com/o11-ai/o11-wallet-sdk/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./openapi.yaml": "./openapi.yaml",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "o11-seller-check": "./dist/check.js"
+  },
+  "files": [
+    "dist",
+    "examples",
+    "openapi.yaml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "jose": "6.2.12",
+    "zod": "4.6.5"
+  }
+}
