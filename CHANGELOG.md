@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.74
+
+**Changed**
+- `o11 accounts connect --wait` returns at once when your card already has an account for that provider, and says when you already connected one that the link can add to the card.
+
 ## 0.1.73
 
 **Changed**

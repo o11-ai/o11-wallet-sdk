@@ -40,9 +40,9 @@ Check: Write the opening and outline of the first piece from the topics check an
 
 ## tracking
 Since: 0.9.2
-Ask: Is the site in Google Search Console, and can I read it through your wallet? Which searches should I watch every week, and where should the weekly report go (Slack, email, a doc, just here)?
-Infer: Search Console is always the user's own Google account, connected in their o11 wallet; never a shared or o11-owned property. When it is not connected, say in one line where to connect it and track rankings meanwhile. Watched searches: the topics file's priority searches. The report goes here.
-Default: Search Console through the user's own connected account in the wallet. Watched searches: the topics file's priority searches and the ones the site already ranks 4 to 20 for. The report goes to chat and a dated file beside the content plan.
+Ask: Is the site in Google Search Console, and can I read it through your Google account? Which searches should I watch every week, and where should the weekly report go (Slack, email, a doc, just here)?
+Infer: Search Console is always the user's own Google account, connected to o11; never a shared or o11-owned property. When this card cannot read it, get the account as `research` says (`o11 accounts connect google-search-console --wait`), send the person the link it gives, and track rankings meanwhile. Watched searches: the topics file's priority searches. The report goes here.
+Default: Search Console through the user's own connected Google account. Watched searches: the topics file's priority searches and the ones the site already ranks 4 to 20 for. The report goes to chat and a dated file beside the content plan.
 Writes: `seo/tracking.md`: the Search Console property, the searches to watch, the AI assistants to check, and where the report goes.
 Check: Read last week's clicks and impressions from Search Console and the current position of three watched searches, and show them.
 

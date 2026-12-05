@@ -2,6 +2,9 @@
 
 `o11 ostack setup status` shows the sections newer than the version a person last reviewed, so the agent can say what changed. Keep each entry to what a user would notice.
 
+## 0.13.4
+- SEO: when your agent can't read Search Console, it sends you a link instead of pointing you to the wallet. If you already connected your Google account, the link adds it to your agent's card in one click, with no new sign-in.
+
 ## 0.13.3
 - Every kit is customized in o11, never on one computer: your team's files (owners and admins) or your own (anyone). Changes reach cloud chats, your o11 sandbox and every computer. When you can't change the team's setup, your agent saves it as yours and says what an admin could add.
 - Launch films get two new steps before the script. **Takes** finds lines said twice in a take (a false start) and cuts in after the restart, and checks each take is sharp on the speaker, not the background. **Grade** converts S-Log3 or V-Log footage to a natural Rec.709 picture, balances every take from what is really white in it, exposes for the face, clears the milky veil on backlit takes, and can add a light film look you supply. It shows a raw, Rec.709 and final comparison.

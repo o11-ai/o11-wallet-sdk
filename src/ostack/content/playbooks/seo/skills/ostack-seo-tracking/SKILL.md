@@ -27,7 +27,8 @@ win over the defaults, except for the rules at the end of this file.
 
 Run `o11 ostack context seo/research`, then `seo/tracking`, and follow them: gather every number for this week, compare
 with the last report, and write this week's dated report beside it. If Search Console cannot be read (no connection, or
-it expired), say so first, with where to connect it: always the user's own Google account, in their o11 wallet. Track
+it expired), say so first, with the link from `o11 accounts connect google-search-console --wait`: always the user's own
+Google account, which they add to this card or sign in with on that page. Track
 rankings and AI answers anyway; never fill its numbers from estimates.
 
 Then `seo/report`: what moved and why, with evidence, and what the next growth run should do (pages to refresh, searches

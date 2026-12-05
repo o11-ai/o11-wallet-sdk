@@ -50,8 +50,8 @@ export const accountOperationSchemas = {
 };
 
 export const accountOperationDescriptions: Record<keyof typeof accountOperationSchemas, string> = {
-  connect_account: `Connect the person's own provider account when a call needs it (CUSTOMER_ACCOUNT_REQUIRED). Send provider (and task): sign-in services return a link to the provider's consent page; key services return a link to a page where the person pastes the key, or take credentials directly. Show or open the link and say what it is for. Then call with requestId and waitSeconds until status is connected, and call the tool with credentialMode customer and that connectionId. choose_account: pick a site or channel with update_account. Links last ${accountRequestMinutes} minutes; asking again for the same provider returns the open request.`,
-  update_account: "Choose an account's site or channel, change it between personal and team, or add and remove the cards that may use it.",
+  connect_account: `Connect the person's own provider account when a call needs it (CUSTOMER_ACCOUNT_REQUIRED). Send provider (and task): sign-in services return a link to the provider's consent page; key services return a link to a page where the person pastes the key, or take credentials directly. If existingAccounts lists one with onCard true, use that connectionId now. One with onCard false is already connected but not on this card: the link lets the person add it without connecting again, or, with Manage accounts, add it yourself with update_account { connectionId, addCardIds: [cardId] }. Show or open the link and say what it is for. Then call with requestId and waitSeconds until status is connected, and call the tool with credentialMode customer and that connectionId. choose_account: pick a site or channel with update_account. Links last ${accountRequestMinutes} minutes; asking again for the same provider returns the open request.`,
+  update_account: "Choose an account's site or channel, change it between personal and team, or add and remove the cards that may use it. With Manage accounts, addCardIds with this card adds an account from connect_account's existingAccounts.",
   remove_account: "Disconnect an account from the workspace. Every card loses access. Only when asked.",
 };
 
@@ -70,4 +70,8 @@ export type AccountRequestResult = {
   connectionId?: string;
   /** For choose_account: what to pick from with update_account. */
   choices?: { id: string; name: string }[];
+  /** This card, for update_account's addCardIds. */
+  cardId?: string;
+  /** Accounts for this provider the person already connected. onCard: use it now; otherwise the link lets them add it. */
+  existingAccounts?: { connectionId: string; name: string; scope: AccountScope; onCard: boolean }[];
 };

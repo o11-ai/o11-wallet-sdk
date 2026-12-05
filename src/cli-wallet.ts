@@ -133,7 +133,13 @@ export async function runAccounts(client: AccountClient, args: string[], log: (l
   }
   let result = await client.accountOperation(command.operation, input);
   if (!command.wait || typeof result.requestId !== 'string') return result;
-  if (typeof result.url === 'string' && pendingAccount.has(result.status ?? '')) log(`Open this link to connect the account: ${result.url}`);
+  const existing = z.array(z.object({ connectionId: z.string(), name: z.string(), onCard: z.boolean() })).catch([]).parse(result.existingAccounts ?? []);
+  const ready = existing.find(account => account.onCard);
+  // Already on this card: nothing for the person to do.
+  if (ready) { log(`Already connected on this card: ${ready.name} (${ready.connectionId})`); return result; }
+  if (typeof result.url === 'string' && pendingAccount.has(result.status ?? ''))
+    log(existing.length ? `You already connected ${existing[0]!.name}. Open this link to add it to this card, or connect another: ${result.url}`
+      : `Open this link to connect the account: ${result.url}`);
   const deadline = Date.now() + accountRequestMinutes * 60_000;
   while (pendingAccount.has(result.status ?? '') && Date.now() < deadline)
     result = await client.accountOperation('connect_account', { requestId: result.requestId, waitSeconds: accountRequestMaxWaitSeconds });

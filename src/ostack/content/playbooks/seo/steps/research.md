@@ -1,8 +1,8 @@
 ---
 summary: Where search data comes from, how to check it, and how to read it.
 used_by: [audit, growth, tracking]
-changed: 0.13.2
-change: "You choose the provider for each kind of data from o11 providers. The step lists the capabilities it reads, and the report names the tool used."
+changed: 0.13.4
+change: "Search Console is reached with o11 accounts connect: it answers at once when your agent's card has the account, otherwise it gives you a link to add the Google account you already connected, or to sign in."
 ---
 Every number comes from a real call made in this run, a saved pull under 7 days old, or a dated report in the team's
 files, never from memory. Use the best and freshest data the wallet offers: when two sources disagree, say so and keep
@@ -43,12 +43,15 @@ referring domains, backlink gaps between domains, Copilot answers, page speed an
 of a URL. Flag any result you used that was bad (`o11 rate <id> not-useful --issue empty`). Never make up a tool id.
 
 **Search Console** is the site's own truth for clicks, impressions, average position and which pages Google indexed. It
-reads only through the user's own Google account, connected in their o11 wallet, and the calls are free:
+reads only through the user's own Google account, connected to o11, and the calls are free:
 `google-search-console.performance` (clicks, impressions, CTR and position by page, search, country or date),
 `google-search-console.url_inspection` (whether Google indexed a URL and why not; about 2,000 a day per site) and
-`google-search-console.sitemaps`. Find the connection with `o11 connections google-search-console`, then call with
-`--credential-mode customer --connection <id>`. Without a connection, say so in one line with where to connect it, and
-carry on with third-party data, labeled as estimates. Third-party volumes and positions are estimates; when Search
+`google-search-console.sitemaps`. Get the account with
+`o11 accounts connect google-search-console --task "Read Search Console for SITE" --wait` (MCP: `connect_account`). When
+this card already has it, it answers at once with the account. Otherwise it gives a link to send the person: they add
+the Google account they already connected to o11, or sign in to Google, and the command waits for them. Then call with
+`--credential-mode customer --connection <id>`. If they do not finish, say so in one line with the link, and carry on
+with third-party data, labeled as estimates. Third-party volumes and positions are estimates; when Search
 Console and an estimate disagree about the team's own site, Search Console wins.
 
 **Check every results page before using it.** A results page can come back looking complete while it is wrong:

@@ -3,7 +3,7 @@ kit: 1
 name: launch-videos
 title: Launch videos
 summary: Launch films, product demos and generated UGC videos, with media tools from your o11 wallet.
-release: 0.13.3
+release: 0.13.4
 license: MIT
 uses:
   effects: [read, write, spend, publish]

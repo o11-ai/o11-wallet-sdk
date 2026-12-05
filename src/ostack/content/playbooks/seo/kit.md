@@ -3,7 +3,7 @@ kit: 1
 name: seo
 title: SEO / GEO
 summary: Audit the site, keep publishing and refreshing posts that win search and AI answers, and track what moves.
-release: 0.13.3
+release: 0.13.4
 license: MIT
 uses:
   effects: [read, write, spend, publish]
