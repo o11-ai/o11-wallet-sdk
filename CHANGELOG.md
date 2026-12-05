@@ -1,9 +1,16 @@
 # Changelog
 
+## 0.1.73
+
+**Changed**
+- `o11 permissions` shows `signInCli` and `manageAccounts`.
+- `inspect` of a tool that runs on your own account shows `--credential-mode customer --connection <ACCOUNT_ID>` and how to connect one.
+
 ## 0.1.72
 
 **Added**
 - `o11 purchases price` and `o11 purchases buy` take `--test` for a test purchase from the seller's own workspace.
+- `o11 accounts connect|status|update|remove` connects your own provider accounts from the terminal: a link for sign-ins and key pages, `--wait` until it's done.
 
 ## 0.1.71
 

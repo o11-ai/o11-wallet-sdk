@@ -139,6 +139,8 @@ function exampleCommand(tool: ToolDefinition, selection: Selection) {
         : `${name}=${location === 'query' ? JSON.stringify(sample) : sample}`);
     }
   }
+  // Runs only on the caller's own provider account: the example names one.
+  if (tool.requiresCustomerCredentials) { args.push('--credential-mode', 'customer', '--connection', '<ACCOUNT_ID>'); template = true; }
   if (write) args.push('--allow-write');
   return { callExample: cliRecoveryCommand(args, selection.invocation),
     ...(template ? { exampleNote: 'Fill in the input file or placeholders before calling.' } : {}) };
@@ -188,7 +190,8 @@ export function compactInspection(tool: ToolDefinition, selection: Selection) {
   const bodyType = tool.bodyType ?? tool.input.bodyType;
   const write = (tool.effect ?? tool.decisionEvidence?.effect) === 'write';
   const notes = [...(tool.notes ?? []).slice(0, 3).map(note => shortNote(note)),
-    ...(write ? ['callExample includes --allow-write because this endpoint is classed as a write; call refuses it without that flag.'] : [])];
+    ...(write ? ['callExample includes --allow-write because this endpoint is classed as a write; call refuses it without that flag.'] : []),
+    ...(tool.requiresCustomerCredentials ? [`Runs on your own ${tool.credentialProvider ?? tool.provider} account: o11 accounts connect ${tool.credentialProvider ?? tool.provider} --wait returns its ACCOUNT_ID (connectionId).`] : [])];
   return {
     id: tool.id,
     ...exampleCommand(tool, selection),

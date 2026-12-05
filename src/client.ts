@@ -248,7 +248,9 @@ export class ToolClient {
     }
   }
   async connectionPermissions() {
-    return z.object({ permissions: agentPermissionsSchema, issuingBudgetId: z.uuid().nullable() }).parse(await this.call("connection_permissions", {}));
+    // Newer permissions arrive beside `permissions`, which older CLIs read strictly; older servers omit them.
+    return z.object({ permissions: agentPermissionsSchema, signInCli: z.boolean().optional(), manageAccounts: z.boolean().optional(),
+      issuingBudgetId: z.uuid().nullable() }).parse(await this.call("connection_permissions", {}));
   }
   async createCard(input: z.input<typeof managementOperationSchemas.create_card>) {
     return z.object({ id: z.uuid(), created: z.boolean() }).parse(await this.call("create_card", managementOperationSchemas.create_card.parse(input)));

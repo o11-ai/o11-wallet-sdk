@@ -61,6 +61,9 @@ export type AccountRequestResult = {
   provider: string;
   method: "oauth" | "api_key";
   status: AccountRequestStatus;
+  scope?: AccountScope;
+  /** The sign-in access asked for (read, manage). */
+  permission?: string;
   /** The page the person opens. Present while the request can still be completed. */
   url?: string;
   expiresAt?: string;
