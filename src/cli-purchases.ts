@@ -8,8 +8,8 @@ type Action = (typeof purchaseActions)[number];
 const orderFlags = '[--order JSON|@FILE|@-] [--delivery JSON|@FILE|@- | --delivery-profile ID]';
 export const purchaseUsage: Record<Action, string> = {
   search: 'purchases search QUERY [--max-price USD] [--limit 1-10]',
-  price: 'purchases price SELLER [--order JSON|@FILE|@-] [--delivery JSON|@FILE|@- | --delivery-profile ID | --purchase PURCHASE_ID]',
-  buy: `purchases buy SELLER --maximum USD [--price-id ID] ${orderFlags} [--resets never|period|month] [--auto-renew on|off] [--idempotency-key KEY]`,
+  price: 'purchases price SELLER [--order JSON|@FILE|@-] [--delivery JSON|@FILE|@- | --delivery-profile ID | --purchase PURCHASE_ID] [--test]',
+  buy: `purchases buy SELLER --maximum USD [--price-id ID] ${orderFlags} [--resets never|period|month] [--auto-renew on|off] [--test] [--idempotency-key KEY]`,
   get: 'purchases get ID',
   list: 'purchases list [--open] [--cursor CURSOR]',
   update: 'purchases update ID [--maximum USD] [--resets never|period|month] [--auto-renew on|off] [--order JSON|@FILE|@- [--price-id ID]] [--pause | --resume] [--accept-price NEXT_TERMS_ID] [--report-problem TEXT | --problem-solved] [--operation-id UUID]',
@@ -29,6 +29,7 @@ export const purchaseHelp = `${Object.values(purchaseUsage).map(usage => `  ${us
     before it is sent. To retry, run the same command with the same one. Use a new one for anything new.
   Buying accepts the seller's terms for the user. Above the card's purchase limit, or with too little added money
   (price shows funding), it is refused and nothing is bought.
+  --test  A test purchase from a seller your own workspace sells as. No money moves and it ends after 24 hours.
   --delivery-profile uses delivery details saved in o11. Only some sellers need delivery details.
   update --order replaces the whole order, to change its size or seats. Get its price first with
     price SELLER --order NEW_ORDER --purchase PURCHASE_ID, then add that priceId as --price-id. If that price rises or
@@ -48,7 +49,7 @@ const valueFlags: Record<Action, readonly string[]> = {
   update: ['--maximum', '--resets', '--auto-renew', '--order', '--price-id', '--accept-price', '--report-problem', '--operation-id'], cancel: [],
 };
 const switches: Record<Action, readonly string[]> = {
-  search: [], price: [], buy: [], get: [], list: ['--open'], update: ['--pause', '--resume', '--problem-solved'], cancel: ['--now'],
+  search: [], price: ['--test'], buy: ['--test'], get: [], list: ['--open'], update: ['--pause', '--resume', '--problem-solved'], cancel: ['--now'],
 };
 
 /** Checks the words and flags only. Values are checked against the wallet's contract before anything is sent. */
@@ -131,14 +132,14 @@ export async function executePurchase(client: PurchaseClient, args: readonly str
     }
     case 'price': {
       const input = purchaseOperationSchemas.get_purchase_price.parse({ seller: target, order: await readJson('--order'),
-        delivery: await readJson('--delivery'), deliveryProfileId: given.get('--delivery-profile'), purchaseId: given.get('--purchase') });
+        delivery: await readJson('--delivery'), deliveryProfileId: given.get('--delivery-profile'), purchaseId: given.get('--purchase'), ...(given.has('--test') ? { test: true } : {}) });
       return { result: await client.purchasePrice(input), exitCode: 0 };
     }
     case 'buy': {
       const key = given.get('--idempotency-key'), idempotencyKey = key ?? crypto.randomUUID();
       const request = purchaseOperationSchemas.purchase.parse({ seller: target, order: await readJson('--order'),
         delivery: await readJson('--delivery'), deliveryProfileId: given.get('--delivery-profile'), idempotencyKey,
-        maximumUsd: given.get('--maximum'), resets: given.get('--resets'), autoRenew: onOff(given.get('--auto-renew')), priceId: given.get('--price-id') });
+        maximumUsd: given.get('--maximum'), resets: given.get('--resets'), autoRenew: onOff(given.get('--auto-renew')), priceId: given.get('--price-id'), ...(given.has('--test') ? { test: true } : {}) });
       if (request.priceId) return once({ idempotencyKey }, key === undefined, notice, () => client.purchase(request));
       notice(`o11: ${maximumOnly} If the seller quotes this order, ${quoteRule}`);
       const bought = await once({ idempotencyKey }, key === undefined, notice, () => client.purchase(request));

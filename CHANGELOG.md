@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.72
+
+**Added**
+- `o11 purchases price` and `o11 purchases buy` take `--test` for a test purchase from the seller's own workspace.
+
 ## 0.1.71
 
 **Changed**

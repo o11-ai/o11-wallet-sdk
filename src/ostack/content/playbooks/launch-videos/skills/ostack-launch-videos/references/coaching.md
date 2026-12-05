@@ -6,13 +6,14 @@ Point out what will cost views while you work, in every review and in every repo
 
 Name at most three, worst first, each with the timestamp or line, why it costs viewers and the fix.
 
-1. **A slow hook.** Nothing worth staying for in the first three seconds: a logo, a greeting, "Hi, I'm…", or the context before the point.
-2. **More than one idea.** The video tries to say several things, so none lands. One idea per video.
-3. **Too long for where it goes.** A reel over about 45 seconds, or a launch film that keeps going after the point is made.
-4. **Features, not outcomes.** Screens and feature names without what the viewer gets from them.
-5. **No clear ending.** No call to action, or one that does not match the brand kit's last line.
-6. **Hard to watch on a phone.** Captions missing, too small or covered by the platform's buttons; text on screen too briefly to read; audio too quiet or music over the voice.
-7. **Claims the brand kit does not back.** Numbers, customers or comparisons with no source.
+1. **A slow hook.** Nothing worth staying for in the first three seconds: a logo, a greeting, "Hi, I'm…", B-roll or a walk-in before the speaker says the news, or the context before the point.
+2. **A take that is not clean.** A restarted line left in ("Today we're… today we're announcing"), a repeated opening, or a take that is soft on the speaker. Viewers notice both at once; pick another take or ask for a reshoot of that line (the takes step).
+3. **More than one idea.** The video tries to say several things, so none lands. One idea per video.
+4. **Too long for where it goes.** A reel over about 45 seconds, or a launch film that keeps going after the point is made.
+5. **Features, not outcomes.** Screens and feature names without what the viewer gets from them.
+6. **No clear ending.** No call to action, or one that does not match the brand kit's last line.
+7. **Hard to watch on a phone.** Captions missing, too small or covered by the platform's buttons; text on screen too briefly to read; audio too quiet or music over the voice.
+8. **Claims the brand kit does not back.** Numbers, customers or comparisons with no source.
 
 A video with none of these: say it is ready in one line.
 

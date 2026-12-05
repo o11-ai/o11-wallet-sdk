@@ -56,6 +56,8 @@ export const connectionSummarySchema = z.object({
   billingResponsibility: z.enum(["platform", "customer", "unknown"]),
   supplierAccountId: z.string().nullable(),
   lastCheckedAt: z.string().nullable(), lastErrorCode: z.string().nullable(),
+  /** personal: only its owner's cards may use it; team: any card it is shared with (accounts.ts). Older servers omit it. */
+  scope: z.enum(["personal", "team"]).optional(),
 });
 export type ProviderConnectionSummary = z.infer<typeof connectionSummarySchema>;
 export const authorizationRemediationSchema = z.object({
@@ -72,6 +74,8 @@ export const startProviderAuthorizationSchema = z.object({
   provider: z.string().min(1).max(100), method: identifier.optional(), capability: identifier.optional(),
   appId: z.uuid().optional(), connectionId: z.uuid().optional(), cardId: z.uuid().optional(),
   returnTo: z.string().max(2000).optional(),
+  /** personal: only cards held by the person signing in. Defaults to team, as before. */
+  scope: z.enum(["personal", "team"]).optional(),
 });
 export const customerOAuthAppInputSchema = z.object({
   provider: z.string().min(1).max(100), method: identifier.optional(), name: z.string().min(1).max(100),

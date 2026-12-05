@@ -1,7 +1,7 @@
 ---
 summary: Word-level timings for accepted footage and speech, so edits and captions follow the words.
 used_by: [irl, reel, ugc]
-changed: 0.11.0
+changed: 0.13.3
 ---
 Every headline, glass scene and cut is timed to the spoken words, so each clip needs word timings in `media/words/<shot id>.json`, with times from the start of the clip file.
 
@@ -15,6 +15,8 @@ ffmpeg -i media/clips/<source-file>.mp4 -vn -ac 1 -ar 16000 output/transcription
 ```
 
 Use the wallet: `o11 discover "speech to text"` and pick a tool that returns word timestamps. Quote it first (`o11 quote`), then transcribe that full source audio and save the result as `media/words/<shot>.json`. A free local alternative is Whisper with word timestamps, when the user already has it. Add `"clock":"source"` to the result object to record its clock. The speech helper rejects an explicitly different clock for shot imports; unmarked legacy timing files are treated as source-clock data. Do not relabel prepared timestamps as source timestamps.
+
+**Word for word.** The transcript must keep what was actually said: false starts, repeated words and "um"s. Tools that tidy speech hide a restarted line, and a restart left in the cut is the worst mistake a launch film can have (the takes step finds them). Ask the tool for a verbatim transcript where it has the option; with Whisper, pass an initial prompt such as "Um, uh, the the, repeated words, false starts." Transcribe every candidate take, not just the one you expect to use.
 
 Then `node scripts/speech.mjs` writes `edit/speech.js` and prints each phrase with its times. Read the transcript against the clip: names and product terms are often misheard. Fix the word text in the JSON, never the times.
 

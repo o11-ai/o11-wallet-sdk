@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { readFile } from "node:fs/promises";
 import { publicOperationSchemas, stripeCheckoutUrlSchema } from "./contracts/public-api.js";
+import { accountOperationSchemas, accountRequestMaxWaitSeconds, accountRequestMinutes } from "./contracts/accounts.js";
 
 const topUpUsage = "Use o11 topup [AMOUNT|-a AMOUNT] [--no-open] [--request-id UUID] [--no-wait|--wait-ms MILLISECONDS]. Omit AMOUNT to read funding limits.";
 export function topUpArguments(args: string[]) {
@@ -68,4 +70,72 @@ export function connectionsArguments(args: string[]) {
     provider = value;
   }
   return provider;
+}
+
+const accountsUsage = 'Use o11 accounts connect PROVIDER [--scope personal|team] [--permission ID] [--task TEXT] [--credentials FILE|-] [--wait], '
+  + 'o11 accounts status REQUEST_ID [--wait], o11 accounts update ACCOUNT_ID [--resource ID] [--scope personal|team] [--add-card ID] [--remove-card ID], '
+  + 'or o11 accounts remove ACCOUNT_ID';
+type AccountCommand = { operation: keyof typeof accountOperationSchemas; input: Record<string, unknown>; credentials?: string; wait: boolean };
+const accountFlags = ['--scope', '--permission', '--task', '--credentials', '--resource', '--add-card', '--remove-card'];
+/** `o11 accounts`: connect, check, change and remove provider accounts with no wallet page (accounts.ts in tool-contracts). */
+export function accountsArguments(args: string[]): AccountCommand {
+  const [action, id, ...rest] = args;
+  if (!id || id.startsWith('-')) throw new Error(accountsUsage);
+  const flags: Record<string, string[]> = {};
+  let wait = false;
+  for (let index = 0; index < rest.length; index++) {
+    const flag = rest[index]!;
+    if (flag === '--wait') { wait = true; continue; }
+    const value = rest[++index];
+    if (!accountFlags.includes(flag) || value === undefined || value.startsWith('--')) throw new Error(accountsUsage);
+    (flags[flag] ??= []).push(value);
+  }
+  const one = (flag: string) => { const values = flags[flag]; if (values && values.length > 1) throw new Error(accountsUsage); return values?.[0]; };
+  const allowed = (names: string[]) => {
+    if (Object.keys(flags).some(flag => !names.includes(flag)) || wait && action !== 'connect' && action !== 'status') throw new Error(accountsUsage);
+  };
+  if (action === 'connect') {
+    allowed(['--scope', '--permission', '--task', '--credentials']);
+    const input = { provider: id, scope: one('--scope'), permission: one('--permission'), task: one('--task') };
+    accountOperationSchemas.connect_account.parse(input);
+    return { operation: 'connect_account', input, credentials: one('--credentials'), wait };
+  }
+  if (action === 'status') {
+    allowed([]);
+    return { operation: 'connect_account', input: accountOperationSchemas.connect_account.parse({ requestId: id }), wait };
+  }
+  if (action === 'update') {
+    allowed(['--resource', '--scope', '--add-card', '--remove-card']);
+    return { operation: 'update_account', wait, input: accountOperationSchemas.update_account.parse({ connectionId: id, resourceId: one('--resource'),
+      scope: one('--scope'), addCardIds: flags['--add-card'], removeCardIds: flags['--remove-card'] }) };
+  }
+  if (action === 'remove') {
+    allowed([]);
+    return { operation: 'remove_account', input: accountOperationSchemas.remove_account.parse({ connectionId: id }), wait };
+  }
+  throw new Error(accountsUsage);
+}
+
+type AccountClient = {
+  accountOperation(operation: keyof typeof accountOperationSchemas, input: Record<string, unknown>): Promise<{ status?: string } & Record<string, unknown>>;
+};
+const pendingAccount = new Set(['waiting', 'signing_in']);
+/**
+ * Runs `o11 accounts`. A key is read from a JSON file or stdin, never from an argument. `--wait` prints the link to
+ * stderr and holds until the person finishes (each read waits up to 30 seconds on the server).
+ */
+export async function runAccounts(client: AccountClient, args: string[], log: (line: string) => void) {
+  const command = accountsArguments(args);
+  const input = { ...command.input };
+  if (command.credentials) {
+    const text = command.credentials === '-' ? await Bun.stdin.text() : await readFile(command.credentials, 'utf8');
+    input.credentials = z.record(z.string(), z.string()).parse(JSON.parse(text));
+  }
+  let result = await client.accountOperation(command.operation, input);
+  if (!command.wait || typeof result.requestId !== 'string') return result;
+  if (typeof result.url === 'string' && pendingAccount.has(result.status ?? '')) log(`Open this link to connect the account: ${result.url}`);
+  const deadline = Date.now() + accountRequestMinutes * 60_000;
+  while (pendingAccount.has(result.status ?? '') && Date.now() < deadline)
+    result = await client.accountOperation('connect_account', { requestId: result.requestId, waitSeconds: accountRequestMaxWaitSeconds });
+  return result;
 }

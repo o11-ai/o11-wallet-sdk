@@ -1,3 +1,4 @@
+import { accountOperationSchemas } from "./contracts/accounts.js";
 import {
   parseReceipt,
   balanceSchema,
@@ -324,6 +325,13 @@ export class ToolClient {
         connectionSummarySchema.partial().required({ id: true, provider: true, name: true }),
       )
       .parse(await this.call("connections", { provider }));
+  }
+  /** connect_account, update_account and remove_account. A wait holds the request up to waitSeconds on the server. */
+  async accountOperation(operation: keyof typeof accountOperationSchemas, input: Record<string, unknown>) {
+    const parsed = accountOperationSchemas[operation].parse(input);
+    const waitSeconds = "waitSeconds" in parsed && parsed.waitSeconds ? parsed.waitSeconds : 0;
+    return z.looseObject({ status: z.string().optional() }).parse(
+      await this.call(operation, parsed, (this.options.timeoutMs ?? 30_000) + waitSeconds * 1000));
   }
   async configuration(id: string) {
     return z

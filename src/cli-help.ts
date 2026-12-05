@@ -47,6 +47,7 @@ const commands = {
   balance: ['', 'Read wallet funds and card allowance'],
   topup: ['[AMOUNT] [--no-open] [--no-wait|--wait-ms MS]', 'Add USD credits and wait for payment'],
   connections: ['[PROVIDER | --provider PROVIDER]', 'List connected accounts'],
+  accounts: ['connect PROVIDER [--wait] | status REQUEST_ID [--wait] | update ID | remove ID', 'Connect, change or remove your own provider accounts'],
   avatar: ['clone|status|video [--name NAME] [--provider P] [--connection ID] [--capture-id ID]', 'Turn a short talking video into an avatar and voice'],
   configuration: ['TOOL_ID', 'Read saved tool choices'],
   purchases: ['search|price|buy|get|list|update|cancel', 'Buy from sellers on o11 and manage purchases'],
@@ -77,6 +78,10 @@ const details: Partial<Record<keyof typeof commands, string>> = {
   mcp: `  A tool result over 16 KB is saved to a new private file in ~/.cache/o11/results ($XDG_CACHE_HOME/o11/results
   when set), never the working directory. The reply shows a preview and the file's absolute path.`,
   connections: '  -p, --provider PROVIDER  Only that provider\'s accounts. Pass an id to a tool or sandbox as --connection ID.',
+  accounts: '  connect PROVIDER  Get a link for the person to sign in or paste a key; --wait holds until they finish.\n'
+    + '    --scope personal|team, --permission read|manage, --task TEXT, --credentials FILE|- (a JSON object of key fields)\n'
+    + '  status REQUEST_ID [--wait]  Check a link. update ID  --resource ID, --scope personal|team, --add-card ID, --remove-card ID\n'
+    + '  remove ID  Disconnect the account from the workspace.',
   inspect: '  --detailed  Show the full tool contract.',
   quote: `${inputFlags}\n  Accepts the same provider input as call. Positional JSON and --input FILE|- also accept the legacy input envelope.`,
   providers: `  One row per provider tool: price, whether a miss is billed, hit rate, median seconds, calls, days since the

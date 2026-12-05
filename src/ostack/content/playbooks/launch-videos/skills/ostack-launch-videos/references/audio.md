@@ -30,7 +30,8 @@ one that returns word timings with the speech, or align the audio against its te
 
 ## Sound effects
 
-Cue every effect from the animation's own timings, so it can never drift: a soft whoosh on each scene change and
+Cue every effect from the animation's own timings, so it can never drift. Nothing over a launch film's opening words:
+a sound on the first frame reads as a glitch. Then a soft whoosh on each scene change and
 morph, pops on cards and pills that land, ticks on checks and rows, typing under typed text, a chime on what completes,
 a swell under the logo. Place whooshes and swells by their peak and everything else by its onset. Keep them well under
 the voice (about −18 to −27 dB) and short. The wallet's sound-effect tools make any sound the synthesizer cannot
@@ -49,6 +50,9 @@ the voice (about −18 to −27 dB) and short. The wallet's sound-effect tools m
   the picture leads the voice. Choose where the song starts so its biggest moment (the drop, or the beat coming back
   after a breakdown) lands exactly on the film's biggest cut; solve the offset from the timeline, then check the cut is
   on a full beat. Starting mid-song needs a short fade-in.
+- **Start on a section.** The first seconds of the film are the top of a section, never the tail of one that changes a
+  few seconds in: a jump right after the film starts sounds like a mistake. If the big moment cannot land on a cut
+  without that, start the film on the section after it. The sound audit flags a section change in the first 6 seconds.
 - **Levels:** the bed sits at about −25 LUFS under −18 LUFS narration, lifted 5 dB only in gaps longer than 1.2 s, with
   ramps that sit wholly inside the gap so the bed never pumps between lines. Under filmed speech, duck it with a
   volume ramp (0.3 s down, 0.5 s up) over the phrases in `edit/speech.js`; a sidechain compressor pumped.
@@ -65,7 +69,8 @@ one-pass `loudnorm` on the whole mix: it pumps.
 ## Checks
 
 `node scripts/audit/sound.mjs`: −14 LUFS ± 1, true peak at or under −1 dBFS, left and right within 1 dB in every shot
-with filmed speech. Then transcribe the finished mix and compare it to the script or the original: every line must be
+with filmed speech, and with music: at least 8 dB under the voice while someone speaks (it reports the number) and no
+section change in its first seconds. Then transcribe the finished mix and compare it to the script or the original: every line must be
 heard over the music, and a cut that clips a quiet trailing word shows up as a missing word. A transcript sometimes
 invents words over a song's own vocals ("Thanks for watching"); check those against the timeline before calling them
 a fault.

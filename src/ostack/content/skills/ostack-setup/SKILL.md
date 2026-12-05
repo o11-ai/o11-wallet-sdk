@@ -114,7 +114,7 @@ The task's instructions only call `o11 ostack prompt <workflow>`, so they stay r
 
 ## Changing things later
 
-Any time the user says how something should work ("use this template", "never mention pricing", "log replies in Lightfield", "send from my other mailbox", "run outbound at 7"):
+Any time the user says how something should work ("use this template", "never mention pricing", "log replies in Lightfield", "send from my other mailbox", "run outbound at 7"), in any kit, save it in their o11 workspace: the team's files or their own (`--me`). Never only on this computer (a local file, a kit's own files) or in your own memory, where their cloud chats, sandbox and other computers cannot see it.
 
 0. When they give you a template or ask whether one is good, coach it first as the outbound skill's `references/coaching.md` says: at most three kind, specific flags, your rewrite, and "keep yours, use mine, or test both".
 
@@ -154,5 +154,5 @@ Then run `o11 ostack setup reviewed`, which records that this person reviewed th
 - `gtm/audiences/<name>/`: team files for one gtm audience (for example providers next to customers): who to reach, what to say, its `template-*.md` files and its own settings in `audience.md` and `follow-up.md` front matter (customizing.md, Audiences). Use `--audience <name>` with the CLI, and give its outbound its own schedule.
 - `launch-videos/`: the brand kit, team files true for every video: `brand.md` (name, call to action, mark, fonts and the design from any design.md in their repo), and step files such as `script.md`, `capture.md`, `narrate.md`, `sound.md` and `deliver.md`. Nothing about one video goes here: its audience, story, screens, length and budget go in that video's brief in o11. Each video's own clips, edit and renders stay in its folder on this computer (`videos/<name>/`), never in o11 files.
 - `social/`: the team's niche, comment style and limits for growth, and for the content calendar `social/calendar.md` (the tool, columns, statuses and lead days), `social/captions.md` (caption style per platform) and `social/videos.md` (default video plan, film and nightly cap). Posts, captions and statuses stay in the team's calendar, never in o11 files.
-- `custom.local/` in the workspace folder: files only this computer reads, for experiments. They take priority over everything.
+- `custom.local/` in the workspace folder: files only this computer reads, from before setups lived in o11. Never write there; move what is there with `o11 ostack setup import`. Every customization of every kit goes in the team's files or the person's own files (`--me`) in o11, so it reaches cloud chats, the sandbox and every computer.
 - Presets (`o11 ostack presets list`) are shared starting points for a playbook, such as a use case or a tool. Offer one when it matches what the team describes (`o11 ostack presets add gtm/<name>`, owners and admins). Files always win over presets.

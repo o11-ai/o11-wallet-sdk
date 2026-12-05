@@ -28,6 +28,11 @@ const permissionFlags = {
    * off, and releases that do not know this field keep reading every connection that never turned it on.
    */
   signInCli: z.boolean().optional(),
+  /**
+   * Connect, share and remove provider accounts (accounts.ts) without asking. Without it an agent can still send a
+   * connect link, which a person completes. Optional and saved only when on, like signInCli.
+   */
+  manageAccounts: z.boolean().optional(),
 };
 // Existing connections retain tool access, but receive no management authority.
 export const agentPermissionsSchema = z.strictObject({

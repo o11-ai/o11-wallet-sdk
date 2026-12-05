@@ -28,10 +28,11 @@ export function starterFiles(format: Format): Map<string, string> {
   files.set("package.json", `${JSON.stringify({
     name: "launch-video", private: true, type: "module",
     scripts: {
-      media: "node scripts/prepare.mjs --scale 0.5", pauses: "node scripts/pauses.mjs", capture: "node scripts/capture.mjs", speech: "node scripts/speech.mjs",
+      media: "node scripts/prepare.mjs --scale 0.5", pauses: "node scripts/pauses.mjs", takes: "node scripts/takes.mjs", grade: "node scripts/grade.mjs",
+      capture: "node scripts/capture.mjs", speech: "node scripts/speech.mjs",
       sfx: "node scripts/sound-effects.mjs", mix: "node scripts/mix.mjs",
       preview: "node scripts/render.mjs --scale 0.5 && node scripts/encode.mjs --scale 0.5",
-      audit: "node scripts/audit/stillness.mjs && node scripts/audit/overlap.mjs && node scripts/audit/sound.mjs",
+      audit: "node scripts/audit/stillness.mjs && node scripts/audit/overlap.mjs && node scripts/audit/body.mjs && node scripts/audit/sound.mjs",
       teardown: "node scripts/teardown.mjs", match: "node scripts/match.mjs", cutout: "node scripts/cutout.mjs",
       ...(format === "ugc" ? { ugc: "node scripts/ugc.mjs", twin: "node scripts/twin.mjs" } : {}),
     },

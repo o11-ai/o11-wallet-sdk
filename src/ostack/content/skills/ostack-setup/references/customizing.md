@@ -2,6 +2,8 @@
 
 A file is a short piece of markdown in plain language, saved in the team's o11 workspace with `o11 ostack files write <path> --text-file -` (or `--text`). Team files are shared by everyone and written by owners and admins; add `--me` for a file that is only yours. Its folder decides which workflows read it, and its name decides when:
 
+**Every kit is customized in o11, never on one computer.** There are two places, both in the o11 workspace: the team's files (the organization's, which owners and admins write) and each person's own files (`--me`, which anyone writes, and which win over the team's for that person). Saved there, a change reaches every run: cloud chats, the person's o11 sandbox, scheduled runs and their other computers. Never put a customization only on this computer: not in `custom.local/`, not in a kit's own files or a video folder's code, and not only in your agent's memory or instruction files. When a team write is refused, save it to the person's own files and tell them an owner or admin can make it the team's.
+
 | Path | Read |
 | --- | --- |
 | `<any name>.md`, such as `company.md`, `voice.md`, `learnings.md` | By every playbook, at the start of every run, as general context |
@@ -39,7 +41,7 @@ Files stack, lowest priority first:
 3. the team's files: general, then `<playbook>/`
 4. the audience's files, `gtm/audiences/<name>/`
 5. your own files (`--me`): general, then `<playbook>/`
-6. files in `custom.local/` and `custom.local/<playbook>/` in the workspace folder on this computer
+6. files in `custom.local/` and `custom.local/<playbook>/` in the workspace folder on this computer (older setups only: never write here; `o11 ostack setup import` moves them into the person's own files)
 
 A later layer refines the earlier ones and wins where they conflict. To replace a default completely, say so in the file: "Ignore the default shape; always use this template."
 

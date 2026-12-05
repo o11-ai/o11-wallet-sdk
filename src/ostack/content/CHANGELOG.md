@@ -2,6 +2,11 @@
 
 `o11 ostack setup status` shows the sections newer than the version a person last reviewed, so the agent can say what changed. Keep each entry to what a user would notice.
 
+## 0.13.3
+- Every kit is customized in o11, never on one computer: your team's files (owners and admins) or your own (anyone). Changes reach cloud chats, your o11 sandbox and every computer. When you can't change the team's setup, your agent saves it as yours and says what an admin could add.
+- Launch films get two new steps before the script. **Takes** finds lines said twice in a take (a false start) and cuts in after the restart, and checks each take is sharp on the speaker, not the background. **Grade** converts S-Log3 or V-Log footage to a natural Rec.709 picture, balances every take from what is really white in it, exposes for the face, clears the milky veil on backlit takes, and can add a light film look you supply. It shows a raw, Rec.709 and final comparison.
+- New checks: glass never touches the speaker's body (checked on every other frame), one glass scene at a time, nothing over a launch film's opening words, music that starts on a section and sits well under the voice, and a list of anything said twice in the finished audio for your agent to read.
+
 ## 0.13.2
 - Your agent picks the provider for each lookup. It sees the providers for a job side by side (price, whether a miss is billed, hit rate, speed), sets its own fallback order and stops at the first real answer. A provider your files name stays fixed.
 - An email lookup counts as found only when the answer holds an address.

@@ -96,65 +96,67 @@ import file92 from "./playbooks/launch-videos/steps/character.md" with { type: "
 import file93 from "./playbooks/launch-videos/steps/deliver.md" with { type: "text" };
 import file94 from "./playbooks/launch-videos/steps/experiment.md" with { type: "text" };
 import file95 from "./playbooks/launch-videos/steps/generate.md" with { type: "text" };
-import file96 from "./playbooks/launch-videos/steps/match.md" with { type: "text" };
-import file97 from "./playbooks/launch-videos/steps/narrate.md" with { type: "text" };
-import file98 from "./playbooks/launch-videos/steps/overlays.md" with { type: "text" };
-import file99 from "./playbooks/launch-videos/steps/reference.md" with { type: "text" };
-import file100 from "./playbooks/launch-videos/steps/render.md" with { type: "text" };
-import file101 from "./playbooks/launch-videos/steps/script.md" with { type: "text" };
-import file102 from "./playbooks/launch-videos/steps/shoot.md" with { type: "text" };
-import file103 from "./playbooks/launch-videos/steps/sound.md" with { type: "text" };
-import file104 from "./playbooks/launch-videos/steps/timeline.md" with { type: "text" };
-import file105 from "./playbooks/launch-videos/steps/transcribe.md" with { type: "text" };
-import file106 from "./playbooks/launch-videos/steps/trend.md" with { type: "text" };
-import file107 from "./playbooks/seo/kit.md" with { type: "text" };
-import file108 from "./playbooks/seo/presets/ecommerce/crawl.md" with { type: "text" };
-import file109 from "./playbooks/seo/presets/ecommerce/preset.md" with { type: "text" };
-import file110 from "./playbooks/seo/presets/ecommerce/topics.md" with { type: "text" };
-import file111 from "./playbooks/seo/presets/local/crawl.md" with { type: "text" };
-import file112 from "./playbooks/seo/presets/local/preset.md" with { type: "text" };
-import file113 from "./playbooks/seo/presets/local/topics.md" with { type: "text" };
-import file114 from "./playbooks/seo/presets/saas/preset.md" with { type: "text" };
-import file115 from "./playbooks/seo/presets/saas/topics.md" with { type: "text" };
-import file116 from "./playbooks/seo/presets/saas/write.md" with { type: "text" };
-import file117 from "./playbooks/seo/questions.md" with { type: "text" };
-import file118 from "./playbooks/seo/skills/ostack-seo-audit/SKILL.md" with { type: "text" };
-import file119 from "./playbooks/seo/skills/ostack-seo-growth/SKILL.md" with { type: "text" };
-import file120 from "./playbooks/seo/skills/ostack-seo-growth/references/coaching.md" with { type: "text" };
-import file121 from "./playbooks/seo/skills/ostack-seo-tracking/SKILL.md" with { type: "text" };
-import file122 from "./playbooks/seo/steps/crawl.md" with { type: "text" };
-import file123 from "./playbooks/seo/steps/links.md" with { type: "text" };
-import file124 from "./playbooks/seo/steps/proof.md" with { type: "text" };
-import file125 from "./playbooks/seo/steps/publish.md" with { type: "text" };
-import file126 from "./playbooks/seo/steps/refresh.md" with { type: "text" };
-import file127 from "./playbooks/seo/steps/report.md" with { type: "text" };
-import file128 from "./playbooks/seo/steps/research.md" with { type: "text" };
-import file129 from "./playbooks/seo/steps/topics.md" with { type: "text" };
-import file130 from "./playbooks/seo/steps/tracking.md" with { type: "text" };
-import file131 from "./playbooks/seo/steps/write.md" with { type: "text" };
-import file132 from "./playbooks/social/kit.md" with { type: "text" };
-import file133 from "./playbooks/social/questions.md" with { type: "text" };
-import file134 from "./playbooks/social/skills/ostack-content-calendar/SKILL.md" with { type: "text" };
-import file135 from "./playbooks/social/skills/ostack-content-calendar/references/captions.md" with { type: "text" };
-import file136 from "./playbooks/social/skills/ostack-social-growth/SKILL.md" with { type: "text" };
-import file137 from "./playbooks/social/skills/ostack-social-growth/references/coaching.md" with { type: "text" };
-import file138 from "./playbooks/social/skills/ostack-social-growth/references/comments.md" with { type: "text" };
-import file139 from "./playbooks/social/skills/ostack-social-growth/references/instagram.md" with { type: "text" };
-import file140 from "./playbooks/social/skills/ostack-social-growth/references/linkedin.md" with { type: "text" };
-import file141 from "./playbooks/social/skills/ostack-social-growth/references/pacing.md" with { type: "text" };
-import file142 from "./playbooks/social/skills/ostack-social-growth/references/x.md" with { type: "text" };
-import file143 from "./playbooks/social/steps/accounts.md" with { type: "text" };
-import file144 from "./playbooks/social/steps/calendar.md" with { type: "text" };
-import file145 from "./playbooks/social/steps/captions.md" with { type: "text" };
-import file146 from "./playbooks/social/steps/engage.md" with { type: "text" };
-import file147 from "./playbooks/social/steps/find.md" with { type: "text" };
-import file148 from "./playbooks/social/steps/plan.md" with { type: "text" };
-import file149 from "./playbooks/social/steps/report.md" with { type: "text" };
-import file150 from "./playbooks/social/steps/videos.md" with { type: "text" };
-import file151 from "./skills/ostack-setup/SKILL.md" with { type: "text" };
-import file152 from "./skills/ostack-setup/references/customizing.md" with { type: "text" };
-import file153 from "./skills/ostack-setup/references/first-run.md" with { type: "text" };
-import file154 from "./skills/ostack-setup/references/questions.md" with { type: "text" };
+import file96 from "./playbooks/launch-videos/steps/grade.md" with { type: "text" };
+import file97 from "./playbooks/launch-videos/steps/match.md" with { type: "text" };
+import file98 from "./playbooks/launch-videos/steps/narrate.md" with { type: "text" };
+import file99 from "./playbooks/launch-videos/steps/overlays.md" with { type: "text" };
+import file100 from "./playbooks/launch-videos/steps/reference.md" with { type: "text" };
+import file101 from "./playbooks/launch-videos/steps/render.md" with { type: "text" };
+import file102 from "./playbooks/launch-videos/steps/script.md" with { type: "text" };
+import file103 from "./playbooks/launch-videos/steps/shoot.md" with { type: "text" };
+import file104 from "./playbooks/launch-videos/steps/sound.md" with { type: "text" };
+import file105 from "./playbooks/launch-videos/steps/takes.md" with { type: "text" };
+import file106 from "./playbooks/launch-videos/steps/timeline.md" with { type: "text" };
+import file107 from "./playbooks/launch-videos/steps/transcribe.md" with { type: "text" };
+import file108 from "./playbooks/launch-videos/steps/trend.md" with { type: "text" };
+import file109 from "./playbooks/seo/kit.md" with { type: "text" };
+import file110 from "./playbooks/seo/presets/ecommerce/crawl.md" with { type: "text" };
+import file111 from "./playbooks/seo/presets/ecommerce/preset.md" with { type: "text" };
+import file112 from "./playbooks/seo/presets/ecommerce/topics.md" with { type: "text" };
+import file113 from "./playbooks/seo/presets/local/crawl.md" with { type: "text" };
+import file114 from "./playbooks/seo/presets/local/preset.md" with { type: "text" };
+import file115 from "./playbooks/seo/presets/local/topics.md" with { type: "text" };
+import file116 from "./playbooks/seo/presets/saas/preset.md" with { type: "text" };
+import file117 from "./playbooks/seo/presets/saas/topics.md" with { type: "text" };
+import file118 from "./playbooks/seo/presets/saas/write.md" with { type: "text" };
+import file119 from "./playbooks/seo/questions.md" with { type: "text" };
+import file120 from "./playbooks/seo/skills/ostack-seo-audit/SKILL.md" with { type: "text" };
+import file121 from "./playbooks/seo/skills/ostack-seo-growth/SKILL.md" with { type: "text" };
+import file122 from "./playbooks/seo/skills/ostack-seo-growth/references/coaching.md" with { type: "text" };
+import file123 from "./playbooks/seo/skills/ostack-seo-tracking/SKILL.md" with { type: "text" };
+import file124 from "./playbooks/seo/steps/crawl.md" with { type: "text" };
+import file125 from "./playbooks/seo/steps/links.md" with { type: "text" };
+import file126 from "./playbooks/seo/steps/proof.md" with { type: "text" };
+import file127 from "./playbooks/seo/steps/publish.md" with { type: "text" };
+import file128 from "./playbooks/seo/steps/refresh.md" with { type: "text" };
+import file129 from "./playbooks/seo/steps/report.md" with { type: "text" };
+import file130 from "./playbooks/seo/steps/research.md" with { type: "text" };
+import file131 from "./playbooks/seo/steps/topics.md" with { type: "text" };
+import file132 from "./playbooks/seo/steps/tracking.md" with { type: "text" };
+import file133 from "./playbooks/seo/steps/write.md" with { type: "text" };
+import file134 from "./playbooks/social/kit.md" with { type: "text" };
+import file135 from "./playbooks/social/questions.md" with { type: "text" };
+import file136 from "./playbooks/social/skills/ostack-content-calendar/SKILL.md" with { type: "text" };
+import file137 from "./playbooks/social/skills/ostack-content-calendar/references/captions.md" with { type: "text" };
+import file138 from "./playbooks/social/skills/ostack-social-growth/SKILL.md" with { type: "text" };
+import file139 from "./playbooks/social/skills/ostack-social-growth/references/coaching.md" with { type: "text" };
+import file140 from "./playbooks/social/skills/ostack-social-growth/references/comments.md" with { type: "text" };
+import file141 from "./playbooks/social/skills/ostack-social-growth/references/instagram.md" with { type: "text" };
+import file142 from "./playbooks/social/skills/ostack-social-growth/references/linkedin.md" with { type: "text" };
+import file143 from "./playbooks/social/skills/ostack-social-growth/references/pacing.md" with { type: "text" };
+import file144 from "./playbooks/social/skills/ostack-social-growth/references/x.md" with { type: "text" };
+import file145 from "./playbooks/social/steps/accounts.md" with { type: "text" };
+import file146 from "./playbooks/social/steps/calendar.md" with { type: "text" };
+import file147 from "./playbooks/social/steps/captions.md" with { type: "text" };
+import file148 from "./playbooks/social/steps/engage.md" with { type: "text" };
+import file149 from "./playbooks/social/steps/find.md" with { type: "text" };
+import file150 from "./playbooks/social/steps/plan.md" with { type: "text" };
+import file151 from "./playbooks/social/steps/report.md" with { type: "text" };
+import file152 from "./playbooks/social/steps/videos.md" with { type: "text" };
+import file153 from "./skills/ostack-setup/SKILL.md" with { type: "text" };
+import file154 from "./skills/ostack-setup/references/customizing.md" with { type: "text" };
+import file155 from "./skills/ostack-setup/references/first-run.md" with { type: "text" };
+import file156 from "./skills/ostack-setup/references/questions.md" with { type: "text" };
 
 export const CONTENT: Readonly<Record<string, string>> = {
   "CHANGELOG.md": file0,
@@ -253,63 +255,65 @@ export const CONTENT: Readonly<Record<string, string>> = {
   "playbooks/launch-videos/steps/deliver.md": file93,
   "playbooks/launch-videos/steps/experiment.md": file94,
   "playbooks/launch-videos/steps/generate.md": file95,
-  "playbooks/launch-videos/steps/match.md": file96,
-  "playbooks/launch-videos/steps/narrate.md": file97,
-  "playbooks/launch-videos/steps/overlays.md": file98,
-  "playbooks/launch-videos/steps/reference.md": file99,
-  "playbooks/launch-videos/steps/render.md": file100,
-  "playbooks/launch-videos/steps/script.md": file101,
-  "playbooks/launch-videos/steps/shoot.md": file102,
-  "playbooks/launch-videos/steps/sound.md": file103,
-  "playbooks/launch-videos/steps/timeline.md": file104,
-  "playbooks/launch-videos/steps/transcribe.md": file105,
-  "playbooks/launch-videos/steps/trend.md": file106,
-  "playbooks/seo/kit.md": file107,
-  "playbooks/seo/presets/ecommerce/crawl.md": file108,
-  "playbooks/seo/presets/ecommerce/preset.md": file109,
-  "playbooks/seo/presets/ecommerce/topics.md": file110,
-  "playbooks/seo/presets/local/crawl.md": file111,
-  "playbooks/seo/presets/local/preset.md": file112,
-  "playbooks/seo/presets/local/topics.md": file113,
-  "playbooks/seo/presets/saas/preset.md": file114,
-  "playbooks/seo/presets/saas/topics.md": file115,
-  "playbooks/seo/presets/saas/write.md": file116,
-  "playbooks/seo/questions.md": file117,
-  "playbooks/seo/skills/ostack-seo-audit/SKILL.md": file118,
-  "playbooks/seo/skills/ostack-seo-growth/SKILL.md": file119,
-  "playbooks/seo/skills/ostack-seo-growth/references/coaching.md": file120,
-  "playbooks/seo/skills/ostack-seo-tracking/SKILL.md": file121,
-  "playbooks/seo/steps/crawl.md": file122,
-  "playbooks/seo/steps/links.md": file123,
-  "playbooks/seo/steps/proof.md": file124,
-  "playbooks/seo/steps/publish.md": file125,
-  "playbooks/seo/steps/refresh.md": file126,
-  "playbooks/seo/steps/report.md": file127,
-  "playbooks/seo/steps/research.md": file128,
-  "playbooks/seo/steps/topics.md": file129,
-  "playbooks/seo/steps/tracking.md": file130,
-  "playbooks/seo/steps/write.md": file131,
-  "playbooks/social/kit.md": file132,
-  "playbooks/social/questions.md": file133,
-  "playbooks/social/skills/ostack-content-calendar/SKILL.md": file134,
-  "playbooks/social/skills/ostack-content-calendar/references/captions.md": file135,
-  "playbooks/social/skills/ostack-social-growth/SKILL.md": file136,
-  "playbooks/social/skills/ostack-social-growth/references/coaching.md": file137,
-  "playbooks/social/skills/ostack-social-growth/references/comments.md": file138,
-  "playbooks/social/skills/ostack-social-growth/references/instagram.md": file139,
-  "playbooks/social/skills/ostack-social-growth/references/linkedin.md": file140,
-  "playbooks/social/skills/ostack-social-growth/references/pacing.md": file141,
-  "playbooks/social/skills/ostack-social-growth/references/x.md": file142,
-  "playbooks/social/steps/accounts.md": file143,
-  "playbooks/social/steps/calendar.md": file144,
-  "playbooks/social/steps/captions.md": file145,
-  "playbooks/social/steps/engage.md": file146,
-  "playbooks/social/steps/find.md": file147,
-  "playbooks/social/steps/plan.md": file148,
-  "playbooks/social/steps/report.md": file149,
-  "playbooks/social/steps/videos.md": file150,
-  "skills/ostack-setup/SKILL.md": file151,
-  "skills/ostack-setup/references/customizing.md": file152,
-  "skills/ostack-setup/references/first-run.md": file153,
-  "skills/ostack-setup/references/questions.md": file154,
+  "playbooks/launch-videos/steps/grade.md": file96,
+  "playbooks/launch-videos/steps/match.md": file97,
+  "playbooks/launch-videos/steps/narrate.md": file98,
+  "playbooks/launch-videos/steps/overlays.md": file99,
+  "playbooks/launch-videos/steps/reference.md": file100,
+  "playbooks/launch-videos/steps/render.md": file101,
+  "playbooks/launch-videos/steps/script.md": file102,
+  "playbooks/launch-videos/steps/shoot.md": file103,
+  "playbooks/launch-videos/steps/sound.md": file104,
+  "playbooks/launch-videos/steps/takes.md": file105,
+  "playbooks/launch-videos/steps/timeline.md": file106,
+  "playbooks/launch-videos/steps/transcribe.md": file107,
+  "playbooks/launch-videos/steps/trend.md": file108,
+  "playbooks/seo/kit.md": file109,
+  "playbooks/seo/presets/ecommerce/crawl.md": file110,
+  "playbooks/seo/presets/ecommerce/preset.md": file111,
+  "playbooks/seo/presets/ecommerce/topics.md": file112,
+  "playbooks/seo/presets/local/crawl.md": file113,
+  "playbooks/seo/presets/local/preset.md": file114,
+  "playbooks/seo/presets/local/topics.md": file115,
+  "playbooks/seo/presets/saas/preset.md": file116,
+  "playbooks/seo/presets/saas/topics.md": file117,
+  "playbooks/seo/presets/saas/write.md": file118,
+  "playbooks/seo/questions.md": file119,
+  "playbooks/seo/skills/ostack-seo-audit/SKILL.md": file120,
+  "playbooks/seo/skills/ostack-seo-growth/SKILL.md": file121,
+  "playbooks/seo/skills/ostack-seo-growth/references/coaching.md": file122,
+  "playbooks/seo/skills/ostack-seo-tracking/SKILL.md": file123,
+  "playbooks/seo/steps/crawl.md": file124,
+  "playbooks/seo/steps/links.md": file125,
+  "playbooks/seo/steps/proof.md": file126,
+  "playbooks/seo/steps/publish.md": file127,
+  "playbooks/seo/steps/refresh.md": file128,
+  "playbooks/seo/steps/report.md": file129,
+  "playbooks/seo/steps/research.md": file130,
+  "playbooks/seo/steps/topics.md": file131,
+  "playbooks/seo/steps/tracking.md": file132,
+  "playbooks/seo/steps/write.md": file133,
+  "playbooks/social/kit.md": file134,
+  "playbooks/social/questions.md": file135,
+  "playbooks/social/skills/ostack-content-calendar/SKILL.md": file136,
+  "playbooks/social/skills/ostack-content-calendar/references/captions.md": file137,
+  "playbooks/social/skills/ostack-social-growth/SKILL.md": file138,
+  "playbooks/social/skills/ostack-social-growth/references/coaching.md": file139,
+  "playbooks/social/skills/ostack-social-growth/references/comments.md": file140,
+  "playbooks/social/skills/ostack-social-growth/references/instagram.md": file141,
+  "playbooks/social/skills/ostack-social-growth/references/linkedin.md": file142,
+  "playbooks/social/skills/ostack-social-growth/references/pacing.md": file143,
+  "playbooks/social/skills/ostack-social-growth/references/x.md": file144,
+  "playbooks/social/steps/accounts.md": file145,
+  "playbooks/social/steps/calendar.md": file146,
+  "playbooks/social/steps/captions.md": file147,
+  "playbooks/social/steps/engage.md": file148,
+  "playbooks/social/steps/find.md": file149,
+  "playbooks/social/steps/plan.md": file150,
+  "playbooks/social/steps/report.md": file151,
+  "playbooks/social/steps/videos.md": file152,
+  "skills/ostack-setup/SKILL.md": file153,
+  "skills/ostack-setup/references/customizing.md": file154,
+  "skills/ostack-setup/references/first-run.md": file155,
+  "skills/ostack-setup/references/questions.md": file156,
 };

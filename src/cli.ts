@@ -28,7 +28,7 @@ import { presentLargeResult } from './cli-result-file.js';
 import { commandHelp, commandSynopsis, compactInspection, inspectArguments, isWalletCommand, unknownCommand } from './cli-help.js';
 import { executeQuote, quoteArguments } from './cli-call.js';
 import { resourceArguments, resourceCommand } from './cli-resources.js';
-import { connectionsArguments, topUpArguments } from './cli-wallet.js';
+import { accountsArguments, connectionsArguments, runAccounts, topUpArguments } from './cli-wallet.js';
 import { executeTopUp } from './cli-topup.js';
 import { activeKeyProfile, keyArguments, manageKeys, selectDefaultCredentials, forgetKeyLabel } from './cli-keys.js';
 import { fileReport, reportArguments, ReportSubmissionError } from './cli-report.js';
@@ -133,6 +133,8 @@ function validateArguments() {
     reportArguments(args);
   } else if (command === 'connections') {
     connectionsArguments(args);
+  } else if (command === 'accounts') {
+    accountsArguments(args);
   } else if (command === 'inspect') {
     inspectArguments(args);
   } else if (command === 'quote') {
@@ -332,7 +334,7 @@ function safeHttpError(error: ToolClientError) {
     && message === 'Allow this agent to perform actions before continuing.'))
     return `${head} This tool writes. ${command === 'invoke' ? 'Set allowWrite to true in the request' : 'Rerun with --allow-write'} if that is intended.`;
   if (reason === 'CUSTOMER_ACCOUNT_REQUIRED')
-    return `${head} This tool needs your own provider account. Connect it in the o11 wallet, then rerun with --credential-mode customer --connection ID (${program} connections lists IDs).`;
+    return `${head} This tool needs your own provider account. Connect it with ${program} accounts connect PROVIDER --wait, then rerun with --credential-mode customer --connection ID.`;
   if (code === 'BUSY')
     return `${head} ${message || `Nothing was held. Retry the same command in ${retryAfterSeconds(error)} s.`}`;
   if (command === 'search' && error.status === 404 && code === 'NOT_FOUND')
@@ -634,6 +636,7 @@ try {
       case 'reports': result = await client.reports(reportOperationSchemas.list_reports.parse(args.length ? await jsonInput() : {})); break;
       case 'report-info': result = await client.addReportInfo(reportOperationSchemas.add_report_info.parse(await jsonInput())); break;
       case 'connections': result = await client.connections(connectionsArguments(args)); break;
+      case 'accounts': result = await runAccounts(client, args, line => console.error(line)); break;
       case 'configuration': result = await client.configuration(required(0)); break;
       case 'quote': result = await executeQuote(client, args); break;
       case 'invoke': {
