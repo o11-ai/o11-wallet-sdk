@@ -33,7 +33,21 @@ const permissionFlags = {
    * connect link, which a person completes. Optional and saved only when on, like signInCli.
    */
   manageAccounts: z.boolean().optional(),
+  /** Invite and remove members, change roles, rename the workspace, decide join requests, revoke agent connections. */
+  manageTeam: z.boolean().optional(),
+  /** Wallets, moving funds, auto-reload, saved payment methods, allowances and closing cards. Adding a card stays a link. */
+  manageBilling: z.boolean().optional(),
+  /** Seller listings, orders, buyers and payout status. Stripe onboarding and secrets stay links. */
+  manageSelling: z.boolean().optional(),
+  /** Notifications, profile name, tool defaults, delivery details and kit update policy. */
+  manageSettings: z.boolean().optional(),
 };
+/**
+ * Permissions saved only when on, so releases that do not know one keep reading every connection that never turned it
+ * on. Released CLIs read `permissions` strictly, so connection_permissions reports these beside it.
+ */
+export const optionalPermissionFlags = ["signInCli", "manageAccounts", "manageTeam", "manageBilling", "manageSelling", "manageSettings"] as const;
+export type OptionalPermissionFlag = (typeof optionalPermissionFlags)[number];
 // Existing connections retain tool access, but receive no management authority.
 export const agentPermissionsSchema = z.strictObject({
   ...permissionFlags, createCards: cardCreationPermissionSchema.nullable().default(null),

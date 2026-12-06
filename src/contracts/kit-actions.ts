@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { KIT_OBJECT_LIMITS, kitObjectHashSchema } from "./kit-objects.js";
-import { kitCreateInput, kitFileInput, kitLineInput, kitSlugInput, kitWebsiteInput } from "./kits.js";
+import { KIT_UPDATE_POLICIES, kitCreateInput, kitFileInput, kitLineInput, kitSlugInput, kitWebsiteInput } from "./kits.js";
 
 /** A kit by name ("acme-seo") or by any link to it: o11.ai/kits/acme-seo, its skill.md, or the wallet's kit page. */
 export const kitRefSchema = z.string().trim().min(1).max(300);
@@ -41,6 +41,12 @@ export const KIT_ACTIONS = {
   list: { write: false, input: none, summary: "Every kit this workspace can add, marking the ones it added." },
   add: { write: true, input: kit, summary: "Add a kit by name or link for the whole workspace. Owners and admins." },
   remove: { write: true, input: kit, summary: "Remove a kit. The team's files and settings for it stay." },
+  policy: {
+    write: true,
+    input: z.object({ kit: kitRefSchema, policy: z.enum(KIT_UPDATE_POLICIES), release: z.string().min(1).max(80).optional() }).strict(),
+    summary: "How an added kit takes new releases: auto, ask, or pinned to a release (default: the current one). Needs Manage settings.",
+  },
+  update: { write: true, input: kit, summary: "Move a kit set to ask to its new live release. Needs Manage settings." },
   seller: { write: false, input: none, summary: "This workspace's seller profile and its kits, with where each release stands." },
   profile: {
     write: true,

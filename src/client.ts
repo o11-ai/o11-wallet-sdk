@@ -1,4 +1,8 @@
 import { accountOperationSchemas } from "./contracts/accounts.js";
+import { teamOperationSchemas, type TeamOperation } from "./contracts/team.js";
+import { sellingOperationSchemas, type SellingOperation } from "./contracts/selling.js";
+import { billingOperationSchemas, type BillingOperation } from "./contracts/billing.js";
+import { settingsOperationSchemas, type SettingsOperation } from "./contracts/settings.js";
 import {
   parseReceipt,
   balanceSchema,
@@ -250,7 +254,8 @@ export class ToolClient {
   async connectionPermissions() {
     // Newer permissions arrive beside `permissions`, which older CLIs read strictly; older servers omit them.
     return z.object({ permissions: agentPermissionsSchema, signInCli: z.boolean().optional(), manageAccounts: z.boolean().optional(),
-      issuingBudgetId: z.uuid().nullable() }).parse(await this.call("connection_permissions", {}));
+      manageTeam: z.boolean().optional(), manageBilling: z.boolean().optional(), manageSelling: z.boolean().optional(),
+      manageSettings: z.boolean().optional(), issuingBudgetId: z.uuid().nullable() }).parse(await this.call("connection_permissions", {}));
   }
   async createCard(input: z.input<typeof managementOperationSchemas.create_card>) {
     return z.object({ id: z.uuid(), created: z.boolean() }).parse(await this.call("create_card", managementOperationSchemas.create_card.parse(input)));
@@ -334,6 +339,22 @@ export class ToolClient {
     const waitSeconds = "waitSeconds" in parsed && parsed.waitSeconds ? parsed.waitSeconds : 0;
     return z.looseObject({ status: z.string().optional() }).parse(
       await this.call(operation, parsed, (this.options.timeoutMs ?? 30_000) + waitSeconds * 1000));
+  }
+  /** Selling (o11 selling): each operation's answer is what the matching seller page shows. */
+  async sellingOperation(operation: SellingOperation, input: Record<string, unknown>) {
+    return this.call(operation, sellingOperationSchemas[operation].parse(input));
+  }
+  /** Team and workspace admin (team.ts in tool-contracts). Changes need the connection's Manage team permission. */
+  /** Wallets, funding, saved cards, allowances and card lifecycle (billing.ts in tool-contracts). Changes need Manage billing. */
+  async billingOperation(operation: BillingOperation, input: Record<string, unknown>) {
+    return z.looseObject({}).parse(await this.call(operation, billingOperationSchemas[operation].parse(input)));
+  }
+  async teamOperation(operation: TeamOperation, input: Record<string, unknown>) {
+    return z.looseObject({}).parse(await this.call(operation, teamOperationSchemas[operation].parse(input)));
+  }
+  /** Profile, notifications, tool settings, delivery details and security links (settings.ts). Changes need Manage settings. */
+  async settingsOperation(operation: SettingsOperation, input: Record<string, unknown>) {
+    return z.looseObject({}).parse(await this.call(operation, settingsOperationSchemas[operation].parse(input)));
   }
   async configuration(id: string) {
     return z

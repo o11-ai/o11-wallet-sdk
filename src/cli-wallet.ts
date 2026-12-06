@@ -74,7 +74,8 @@ export function connectionsArguments(args: string[]) {
 
 const accountsUsage = 'Use o11 accounts connect PROVIDER [--scope personal|team] [--permission ID] [--task TEXT] [--credentials FILE|-] [--wait], '
   + 'o11 accounts status REQUEST_ID [--wait], o11 accounts update ACCOUNT_ID [--resource ID] [--scope personal|team] [--add-card ID] [--remove-card ID], '
-  + 'or o11 accounts remove ACCOUNT_ID';
+  + 'o11 accounts reconnect ACCOUNT_ID [--permission ID] [--task TEXT] [--credentials FILE|-] [--wait], o11 accounts check ACCOUNT_ID, '
+  + 'o11 accounts restore ACCOUNT_ID, or o11 accounts remove ACCOUNT_ID';
 type AccountCommand = { operation: keyof typeof accountOperationSchemas; input: Record<string, unknown>; credentials?: string; wait: boolean };
 const accountFlags = ['--scope', '--permission', '--task', '--credentials', '--resource', '--add-card', '--remove-card'];
 /** `o11 accounts`: connect, check, change and remove provider accounts with no wallet page (accounts.ts in tool-contracts). */
@@ -92,7 +93,7 @@ export function accountsArguments(args: string[]): AccountCommand {
   }
   const one = (flag: string) => { const values = flags[flag]; if (values && values.length > 1) throw new Error(accountsUsage); return values?.[0]; };
   const allowed = (names: string[]) => {
-    if (Object.keys(flags).some(flag => !names.includes(flag)) || wait && action !== 'connect' && action !== 'status') throw new Error(accountsUsage);
+    if (Object.keys(flags).some(flag => !names.includes(flag)) || wait && !['connect', 'status', 'reconnect'].includes(action ?? '')) throw new Error(accountsUsage);
   };
   if (action === 'connect') {
     allowed(['--scope', '--permission', '--task', '--credentials']);
@@ -108,6 +109,17 @@ export function accountsArguments(args: string[]): AccountCommand {
     allowed(['--resource', '--scope', '--add-card', '--remove-card']);
     return { operation: 'update_account', wait, input: accountOperationSchemas.update_account.parse({ connectionId: id, resourceId: one('--resource'),
       scope: one('--scope'), addCardIds: flags['--add-card'], removeCardIds: flags['--remove-card'] }) };
+  }
+  if (action === 'reconnect') {
+    allowed(['--permission', '--task', '--credentials']);
+    const input = { connectionId: id, permission: one('--permission'), task: one('--task') };
+    accountOperationSchemas.reconnect_account.parse(input);
+    return { operation: 'reconnect_account', input, credentials: one('--credentials'), wait };
+  }
+  if (action === 'check' || action === 'restore') {
+    allowed([]);
+    const operation = action === 'check' ? 'check_account' as const : 'restore_account' as const;
+    return { operation, input: accountOperationSchemas[operation].parse({ connectionId: id }), wait };
   }
   if (action === 'remove') {
     allowed([]);
@@ -139,7 +151,7 @@ export async function runAccounts(client: AccountClient, args: string[], log: (l
   if (ready) { log(`Already connected on this card: ${ready.name} (${ready.connectionId})`); return result; }
   if (typeof result.url === 'string' && pendingAccount.has(result.status ?? ''))
     log(existing.length ? `You already connected ${existing[0]!.name}. Open this link to add it to this card, or connect another: ${result.url}`
-      : `Open this link to connect the account: ${result.url}`);
+      : `Open this link to ${command.operation === 'reconnect_account' ? 'reconnect' : 'connect'} the account: ${result.url}`);
   const deadline = Date.now() + accountRequestMinutes * 60_000;
   while (pendingAccount.has(result.status ?? '') && Date.now() < deadline)
     result = await client.accountOperation('connect_account', { requestId: result.requestId, waitSeconds: accountRequestMaxWaitSeconds });

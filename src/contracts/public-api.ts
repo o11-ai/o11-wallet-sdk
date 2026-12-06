@@ -5,6 +5,10 @@ import { purchaseOperationSchemas, purchaseOperationDescriptions } from "./purch
 import { managementOperationSchemas, managementOperationDescriptions } from "./agent-permissions.js";
 import { reportOperationSchemas, reportOperationDescriptions } from "./reports.js";
 import { accountOperationDescriptions, accountOperationSchemas } from "./accounts.js";
+import { teamOperationDescriptions, teamOperationSchemas } from "./team.js";
+import { sellingOperationDescriptions, sellingOperationSchemas } from "./selling.js";
+import { billingOperationDescriptions, billingOperationSchemas } from "./billing.js";
+import { settingsOperationDescriptions, settingsOperationSchemas } from "./settings.js";
 import { invocationHistoryInputSchema, invocationReferenceSchema, maxInvocationHoldSeconds } from "./invocation-lifecycle.js";
 import { invocationRunInputSchema } from "./invocation-run.js";
 import { callFirstSchema, hitRuleSchema, maxCallFirstSteps, providersSchema } from "./call-first.js";
@@ -122,6 +126,10 @@ export const publicOperationSchemas = {
   ...reportOperationSchemas,
   ...managementOperationSchemas,
   ...accountOperationSchemas,
+  ...teamOperationSchemas,
+  ...sellingOperationSchemas,
+  ...billingOperationSchemas,
+  ...settingsOperationSchemas,
   ...purchaseOperationSchemas,
   cards: z.strictObject({ cursor: z.string().optional() }),
   find_tools: z.strictObject({
@@ -191,7 +199,8 @@ export const canonicalOperation = (name: string): string => Object.hasOwn(public
 
 export function publicOperationJsonSchema(name: keyof typeof publicOperationSchemas) {
   const schema = z.toJSONSchema(publicOperationSchemas[name], { io: "input" });
-  return name === "cards" ? schema : withCardId(schema);
+  // Selling and team admin act for the workspace, never one card.
+  return name === "cards" || Object.hasOwn(sellingOperationSchemas, name) || Object.hasOwn(teamOperationSchemas, name) ? schema : withCardId(schema);
 }
 function withCardId<S extends { properties?: Record<string, unknown> }>(schema: S) {
   return {
@@ -221,6 +230,10 @@ export const publicOperationDescriptions: Record<keyof typeof publicOperationSch
   ...reportOperationDescriptions,
   ...managementOperationDescriptions,
   ...accountOperationDescriptions,
+  ...teamOperationDescriptions,
+  ...sellingOperationDescriptions,
+  ...billingOperationDescriptions,
+  ...settingsOperationDescriptions,
   ...purchaseOperationDescriptions,
   cards: "List the cards this connection can use. Specify a returned cardId when checking balance, finding tools, quoting, or invoking with access to multiple cards.",
   find_tools: `Search the tools this card can call, by capability or provider: web search, scraping a page, people and work email lookup, phone, company data, SEO and backlinks, social media, media generation and more. Check the user's own dedicated tools first. Search one capability at a time in short words such as "company search" or "email verification"; pass provider for a named provider, and keep entity filters such as location for the tool's own input. When several providers do the same job, providers shows them side by side. The first page returns up to ${discoveryFirstPageSize} matches; follow cursor with the same query, provider and card for up to ${discoveryPageSize} more. On empty or unsuitable results, simplify the query, try singular or plural, or use the provider filter; check access diagnostics and card permissions before concluding a capability is absent. Never broaden permissions, enable the index or swap a provider the user named to get a result. Results are ordered by relevance, with usable output, reliability and fixed per-call price comparing similar matches; order does not prove fit or the lowest price. score is raw keyword and capability relevance; works is execution reliability (0-1, from at least five recent outcomes); usable_rate is how often calls returned usable output. MCP returns compact results; format detailed returns full discovery metadata (HTTP default).`,

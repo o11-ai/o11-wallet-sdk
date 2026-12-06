@@ -222,6 +222,15 @@ const COMMANDS: { [N in KitActionName]: Command } = {
   list: { usage: 'list', kit: false, run: (_args, wallet) => act(wallet, 'list') },
   add: { usage: 'add <kit name or link>', kit: true, run: (args, wallet) => act(wallet, 'add', { kit: kitArg(args) }) },
   remove: { usage: 'remove <kit>', kit: true, run: (args, wallet) => act(wallet, 'remove', { kit: kitArg(args) }) },
+  policy: {
+    usage: 'policy <kit> --policy auto|ask|pinned [--release <release>]',
+    kit: true,
+    run: (args, wallet) => {
+      const release = args.flags.get('release');
+      return act(wallet, 'policy', { kit: kitArg(args), policy: flag(args, 'policy'), ...(release ? { release } : {}) });
+    },
+  },
+  update: { usage: 'update <kit>', kit: true, run: (args, wallet) => act(wallet, 'update', { kit: kitArg(args) }) },
   seller: { usage: 'seller', kit: false, run: (_args, wallet) => act(wallet, 'seller') },
   profile: {
     usage: 'profile --slug <address> --name <name> [--website <url>] [--about <one line>]',

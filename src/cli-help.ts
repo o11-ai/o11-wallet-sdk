@@ -1,6 +1,8 @@
 import { discoveryFirstPageSize, discoveryPageSize } from './contracts/public-api.js';
 import { productionWalletOrigin } from './access-tokens.js';
 import { purchaseHelp } from './cli-purchases.js';
+import { sellingHelp } from './cli-selling.js';
+import { billingHelp } from './cli-billing.js';
 
 const optionalServer = `--server URL is optional and defaults to ${productionWalletOrigin}`;
 
@@ -47,10 +49,14 @@ const commands = {
   balance: ['', 'Read wallet funds and card allowance'],
   topup: ['[AMOUNT] [--no-open] [--no-wait|--wait-ms MS]', 'Add USD credits and wait for payment'],
   connections: ['[PROVIDER | --provider PROVIDER]', 'List connected accounts'],
-  accounts: ['connect PROVIDER [--wait] | status REQUEST_ID [--wait] | update ID | remove ID', 'Connect, change or remove your own provider accounts'],
+  accounts: ['connect PROVIDER [--wait] | status REQUEST_ID [--wait] | reconnect ID [--wait] | check ID | restore ID | update ID | remove ID', 'Connect, fix, change or remove your own provider accounts'],
+  settings: ['[security|oauth-apps] | name|username|email|balance-alert|tool|delivery|appeal ...', 'Read or change your profile, notifications and tool settings'],
+  billing: ['wallets|activity|methods|add-method|pay|move|set-auto-reload|allowances|approve|issue-card|close-card|...', 'Wallets, funding, saved cards, allowances and cards'],
+  team: ['members|workspace|join-requests|agents|request|invite|cancel-invite|rename|approve|deny|role|remove|revoke-agent|lower-agent', 'Manage workspace members, invitations and agent connections'],
   avatar: ['clone|status|video [--name NAME] [--provider P] [--connection ID] [--capture-id ID]', 'Turn a short talking video into an avatar and voice'],
   configuration: ['TOOL_ID', 'Read saved tool choices'],
   purchases: ['search|price|buy|get|list|update|cancel', 'Buy from sellers on o11 and manage purchases'],
+  selling: ['list|show|orders|payouts|create|update|test|submit|...', 'Sell on o11: listings, orders, buyers and payouts'],
   resources: ['list|get|events|release', 'Manage provisioned services'],
   events: ['RESOURCE_ID', 'Read service events'],
   release: ['RESOURCE_ID', 'Request service release'],
@@ -81,7 +87,17 @@ const details: Partial<Record<keyof typeof commands, string>> = {
   accounts: '  connect PROVIDER  Get a link for the person to sign in or paste a key; --wait holds until they finish.\n'
     + '    --scope personal|team, --permission read|manage, --task TEXT, --credentials FILE|- (a JSON object of key fields)\n'
     + '  status REQUEST_ID [--wait]  Check a link. update ID  --resource ID, --scope personal|team, --add-card ID, --remove-card ID\n'
-    + '  remove ID  Disconnect the account from the workspace.',
+    + '  reconnect ID [--wait]  Get a link to sign in again or paste a new key for the same account; --permission ID, --task TEXT,\n'
+    + '    --credentials FILE|- replaces a key directly with Manage accounts. check ID  Check it with its provider now.\n'
+    + '  restore ID  Turn a disconnected account back on. remove ID  Disconnect the account from the workspace.',
+  settings: '  (none) Read profile, email topics, balance alerts, delivery details and whether this login may change them.\n'
+    + '  security  Password, email, sign-in and account deletion pages. oauth-apps [PROVIDER]  Your OAuth apps and where to add one.\n'
+    + '  name NAME, username NAME, email TOPIC on|off, balance-alert on|off --threshold MICROS [--wallet ID],\n'
+    + '  tool TOOL_ID on|off, tool TOOL_ID --defaults FILE|-, delivery NAME --details FILE|- [--id ID] [--wallet ID],\n'
+    + '  appeal RESTRICTION_ID MESSAGE  Changes need Manage settings.',
+  team: '  members, workspace, join-requests, agents [--cursor C]  Read the team. request PERMISSION...  Get a link to approve more permissions.\n'
+    + '  invite EMAIL [--role member|admin|owner], cancel-invite ID, rename NAME, approve|deny REQUEST_ID,\n'
+    + '  role MEMBER_ID ROLE, remove MEMBER_ID, revoke-agent ID, lower-agent [ID] --off PERMISSION  Need Manage team and an owner or admin role.',
   inspect: '  --detailed  Show the full tool contract.',
   quote: `${inputFlags}\n  Accepts the same provider input as call. Positional JSON and --input FILE|- also accept the legacy input envelope.`,
   providers: `  One row per provider tool: price, whether a miss is billed, hit rate, median seconds, calls, days since the
@@ -194,6 +210,8 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   --wait SECONDS (up to 45) answers once the run's calls finish or one needs action; use it instead of polling.`,
   keys: `  add -l LABEL [--server URL] --key-stdin\n  ${optionalServer}\n  list\n  activate -l LABEL\n  remove -l LABEL [-f]`,
   purchases: purchaseHelp,
+  selling: sellingHelp,
+  billing: billingHelp,
   resources: '  list [-p PROVIDER] [-t TYPE] [-s STATE] [-l LIMIT] [--cursor CURSOR]\n  get RESOURCE_ID\n  events RESOURCE_ID [-l LIMIT] [--cursor CURSOR]\n  release RESOURCE_ID [-y]',
   report: '  Attaches this connection\'s calls and refused operations from the last 30 minutes.\n  --since 2h for a longer window (up to 24h), --run UUID for one run, --invocation ID for one call\n  --note FILE, --request-id UUID\n  --retry REQUEST_UUID resumes the saved report.',
   avatar: `  clone --name NAME [--provider captions|heygen|runway] [--connection ID] [--no-open] [--no-wait]

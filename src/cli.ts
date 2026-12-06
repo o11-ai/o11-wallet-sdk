@@ -29,6 +29,7 @@ import { commandHelp, commandSynopsis, compactInspection, inspectArguments, isWa
 import { executeQuote, quoteArguments } from './cli-call.js';
 import { resourceArguments, resourceCommand } from './cli-resources.js';
 import { accountsArguments, connectionsArguments, runAccounts, topUpArguments } from './cli-wallet.js';
+import { teamArguments } from './cli-team.js';
 import { executeTopUp } from './cli-topup.js';
 import { activeKeyProfile, keyArguments, manageKeys, selectDefaultCredentials, forgetKeyLabel } from './cli-keys.js';
 import { fileReport, reportArguments, ReportSubmissionError } from './cli-report.js';
@@ -39,6 +40,9 @@ import { providersArguments, providersTable } from './cli-providers.js';
 import { avatarArguments, executeAvatar } from './cli-avatar.js';
 import { rateArguments, sendRatings } from './cli-rate.js';
 import { executePurchase, purchaseArguments, PurchaseRequestError } from './cli-purchases.js';
+import { runSelling, sellingArguments } from './cli-selling.js';
+import { billingArguments } from './cli-billing.js';
+import { runSettings, settingsArguments } from './cli-settings.js';
 
 let command: string | undefined;
 let args: string[] = [];
@@ -113,6 +117,8 @@ function validateArguments() {
     resourceArguments(command, args);
   } else if (command === 'purchases') {
     purchaseArguments(args);
+  } else if (command === 'selling') {
+    sellingArguments(args);
   } else if (command === 'keys') {
     keyArguments(args);
   } else if (command === 'generate_session_id' || command === 'session-id') {
@@ -135,6 +141,12 @@ function validateArguments() {
     connectionsArguments(args);
   } else if (command === 'accounts') {
     accountsArguments(args);
+  } else if (command === 'settings') {
+    settingsArguments(args);
+  } else if (command === 'billing') {
+    billingArguments(args);
+  } else if (command === 'team') {
+    teamArguments(args);
   } else if (command === 'inspect') {
     inspectArguments(args);
   } else if (command === 'quote') {
@@ -350,6 +362,7 @@ function safeHttpError(error: ToolClientError) {
       : `Run ${program} ${command} --help to check the inputs.`,
     INSUFFICIENT_BALANCE: funding ?? `Add funds with ${profileCli()} topup AMOUNT (USD), or check balance and card allowances, then retry.`,
     FORBIDDEN: funding ?? 'Check card permissions, spending caps, and provider account access.',
+    RUN_LIMIT_REACHED: 'The run reached its maximum. Raise --run-max on the next call with this run ID, or stop.',
     NOT_FOUND: ['resources', 'events', 'release', 'retry', 'configure-service'].includes(command ?? '')
       ? 'Check the service id and card with resources list.'
       : ['report-status', 'report-info', 'reports', 'report'].includes(command ?? '')
@@ -374,6 +387,9 @@ function safeHttpError(error: ToolClientError) {
   };
   // The wallet's own message names the field, the cause and its step; it beats generic advice.
   const terminal = typeof error.response === 'object' && error.response !== null && 'retryable' in error.response && error.response.retryable === false;
+  // A step only the person can take (selling without Manage selling): the wallet names the seller page.
+  const page = z.object({ pageUrl: z.url({ protocol: /^https$/ }).max(2000) }).safeParse(error.response);
+  if (code === 'FORBIDDEN' && page.success) return `${head} ${message ? message + ' ' : ''}Open ${page.data.pageUrl}.`;
   const connect = connectAccountSchema.safeParse(error.response);
   if (code === 'NOT_CONFIGURED' && connect.success)
     return `${head} ${message ? message + ' ' : ''}Connect your account${connect.data.connectUrl ? ` at ${connect.data.connectUrl}` : ' in the o11 wallet'}, then rerun with --connection ID (${program} connections --provider ${connect.data.provider} lists IDs).`;
@@ -637,6 +653,9 @@ try {
       case 'report-info': result = await client.addReportInfo(reportOperationSchemas.add_report_info.parse(await jsonInput())); break;
       case 'connections': result = await client.connections(connectionsArguments(args)); break;
       case 'accounts': result = await runAccounts(client, args, line => console.error(line)); break;
+      case 'billing': { const billing = billingArguments(args); result = await client.billingOperation(billing.operation, billing.input); break; }
+      case 'team': { const team = teamArguments(args); result = await client.teamOperation(team.operation, team.input); break; }
+      case 'settings': result = await runSettings(client, args); break;
       case 'configuration': result = await client.configuration(required(0)); break;
       case 'quote': result = await executeQuote(client, args); break;
       case 'invoke': {
@@ -717,6 +736,7 @@ try {
         process.exitCode = executed.exitCode;
         break;
       }
+      case 'selling': result = await runSelling(client, args, { stdin: () => Bun.stdin.text(), notice: line => console.error(line) }); break;
       case 'purchases': {
         const executed = await executePurchase(client, args, { stdin: () => Bun.stdin.text(), notice: line => console.error(line) });
         result = executed.result;
