@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.76
+
+**Added**
+- `search_listings` searches tools and products together, ranked by cost per usable result.
+- `list_reviews` reads public reviews of one tool or product or of all, filtered by stars or words and sorted newest, highest, lowest or most relevant first.
+- `rate_results` takes stars, a use case and a short public review for each call, and reviews of purchases.
+
 ## 0.1.74
 
 **Changed**

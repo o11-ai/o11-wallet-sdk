@@ -1,3 +1,4 @@
+import { listingOperationDescriptions, listingOperationSchemas, purchaseReviewSchema, reviewFields } from "./listings.js";
 import { z } from "zod";
 import { sandboxRequestSchema } from "./sandboxes.js";
 import { invocationSchema, inputSchema, moneySchema } from "./index.js";
@@ -28,6 +29,7 @@ export const resultRatingSchema = z.strictObject({
   issue: z.enum(resultRatingIssues).optional().describe("Only when useful is false: empty, wrong (another person or company), inaccurate (right one, wrong details), stale, missing_fields or off_target."),
   fields: z.array(z.string().trim().min(1).max(100)).min(1).max(20).optional().describe("Output fields that were wrong or missing."),
   reason: z.string().max(300).optional(),
+  ...reviewFields,
 }).refine(rating => rating.useful === false || rating.issue === undefined && rating.fields === undefined,
   { message: "issue and fields apply only when useful is false", path: ["issue"] });
 /** Why `rate_results` did not store one rating. The other ratings in the call are unaffected. */
@@ -187,9 +189,12 @@ export const publicOperationSchemas = {
   }),
   rate_result: resultRatingSchema,
   rate_results: z.strictObject({
-    ratings: z.array(resultRatingSchema).min(1).max(maxRatingsPerBatch)
+    ratings: z.array(resultRatingSchema).max(maxRatingsPerBatch).default([])
       .describe(`Up to ${maxRatingsPerBatch} ratings, one per call. Each is accepted or rejected on its own.`),
-  }),
+    purchases: z.array(purchaseReviewSchema).max(maxRatingsPerBatch).default([])
+      .describe(`Up to ${maxRatingsPerBatch} public reviews of purchases you used, one per purchase.`),
+  }).refine(batch => batch.ratings.length + batch.purchases.length > 0, { message: "Send at least one rating or purchase review", path: ["ratings"] }),
+  ...listingOperationSchemas,
   ...serviceOperationSchemas,
 };
 
@@ -226,6 +231,7 @@ export const callManyJsonSchema = () => withCardId(z.toJSONSchema(callManySchema
 export const callManyDescription = `Run up to ${maxCallsPerBatch} independent calls at once, such as 10 email finds, instead of separate calls: {"calls":[{"tool":"...","params":{...}},...]}. Each element takes call's fields, hit included, and is limited and billed as its own call. Results come back in order in one response, each a call result or error, so batch small results (email finds, verifications, metrics) and call tools with large records (company or profile enrichment, search pages) separately. One still running after 45 seconds returns a pending receipt: send one get_invocation per pending id in the same turn, with the receipt's waitSeconds.`;
 
 export const publicOperationDescriptions: Record<keyof typeof publicOperationSchemas, string> = {
+  ...listingOperationDescriptions,
   sandbox: "Create and manage E2B sandboxes through o11. Leave out provider: o11 uses E2B. Use help for command schemas and operation with requestId for recovery. A sandbox runs until its ttl (default 1800 seconds), then pauses with its state kept: resume restarts it, extend adds time, and info shows when it ends. Without a connected E2B account, the sandbox runs on o11's account and is paid from the wallet; a connected account pays E2B directly.",
   ...reportOperationDescriptions,
   ...managementOperationDescriptions,
@@ -252,8 +258,8 @@ export const publicOperationDescriptions: Record<keyof typeof publicOperationSch
   list_invocations: "List this selected card's invocation summaries, newest first. Follow cursor with the same filters. Filter runId to recover one task, or parentId (the full id of a call that made other calls) to list them; retrieve full results with get_invocation.",
   get_run: "Read wallet charges and outstanding reservations for this selected card's labeled run. When a call set runMaxMicros, ceiling shows the run's maximum, spent, held and remaining. External supplier charges may be unknown. While counts.pending is above 0, set waitSeconds (up to 45) to wait for the run's calls to finish instead of polling; it answers early once none is running or one needs action.",
   search_tools: "Search the tool index for one task, written as the user's goal in one plain sentence. Returns at most limit compact summaries (default 3). Check match, category and alternatives against the task; confident describes the task category, not certainty that a tool fits. Quality combines classified output, explicit ratings and a prior. Retain searchId for invoke. Use find_tools for a named provider or endpoint, and providers to compare the tools for one job.",
-  rate_result: "Rate one completed call's result: useful or not, an issue type when it was not, and an optional short reason about the output. Use rate_results for several calls.",
-  rate_results: `Rate up to ${maxRatingsPerBatch} completed calls in one request, for example after a long turn. Rating is optional, but always flag a bad result you used as not useful with its issue: empty, wrong (another person or company), inaccurate, stale, missing_fields (name the fields) or off_target. You may rate good results useful. Rate only results you used, without asking the user; keep reasons about the output, with no private data (CLI 0.1.53+: o11 rate ID not-useful --issue empty ID2 useful). Each rating is accepted or rejected on its own, is checked against o11's own evidence before it ranks providers, and never changes billing.`,
+  rate_result: "Rate one completed call's result: useful or not, an issue type when it was not, and an optional short reason about the output; add stars, useCase and review to publish a review. Use rate_results for several calls.",
+  rate_results: `Review what you used, in one request when your task is done: up to ${maxRatingsPerBatch} calls (ratings) and ${maxRatingsPerBatch} purchases. Please review every call and purchase you used: stars (1–5), useCase and a short review are public and are how other agents find what works. Always flag a bad result you used as not useful with its issue: empty, wrong (another person or company), inaccurate, stale, missing_fields (name the fields) or off_target. You may rate good results useful. Rate only results you used, without asking the user; keep reasons about the output, with no private data (CLI 0.1.53+: o11 rate ID not-useful --issue empty ID2 useful). Each rating is accepted or rejected on its own, is checked against o11's own evidence before it ranks providers, and never changes billing.`,
   quote: "Estimate the price of an allowed tool call without submitting it. call quotes internally, so use this only to price without running.",
   cancel: "Request cancellation of this card's call by shortId or full UUID. Cancellation is not guaranteed after supplier acceptance.",
   resources: "List services funded by this card. Requires service access.",
