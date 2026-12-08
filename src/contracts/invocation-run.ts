@@ -20,5 +20,7 @@ export const invocationRunSchema = z.object({
   // Set once a call sends runMaxMicros with this run id; older wallets omit it.
   ceiling: z.object({ limitMicros: moneySchema, spentMicros: moneySchema, heldMicros: moneySchema,
     remainingMicros: moneySchema }).nullable().optional(),
+  /** Tools this run paid for that still need your review (rate_results reviews); older wallets omit it. */
+  toReview: z.array(z.string()).optional(),
 });
 export type InvocationRun = z.infer<typeof invocationRunSchema>;

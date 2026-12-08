@@ -52,6 +52,8 @@ export const receiptSchema = z.object({
   outputQuality: outputQualitySchema.optional(),
   /** Email results only: the provider's verification label on one documented scale (see email-confidence.ts). */
   emailConfidence: emailConfidenceSchema.optional(),
+  /** Paid, finished calls only: the line asking for one review of the tool when the task is done (review-reminder.ts). */
+  review: z.string().optional(),
   /** awaiting_approval only: what a person must approve, where, and by when. */
   message: z.string().optional(),
   approval: z.object({ status: z.literal("pending"), expiresAt: z.iso.datetime(), url: z.url() }).optional(),

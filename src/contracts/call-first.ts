@@ -222,6 +222,8 @@ export const callFirstResultSchema = z.object({
   steps: z.array(callFirstStepResultSchema),
   /** Steps that were not attempted: after a hit, after a pending step, or after the step the list stopped on. */
   notRun: z.array(z.number().int().min(0)),
+  /** One line asking for a review of each paid tool in the list (review-reminder.ts); step receipts carry none. */
+  review: z.string().optional(),
   /** The total billed by the steps in this answer, earlier charges of replayed steps included: not new charges only. */
   billedMicros: z.string(),
   /** What this send billed: billedMicros less the charges of steps replayed from an earlier send. */

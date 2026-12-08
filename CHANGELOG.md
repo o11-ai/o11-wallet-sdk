@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.79
+
+**Added**
+- `o11 review TOOL achieved|missed --stars N --use-case TEXT [--review TEXT]` reviews a tool you paid for, once per tool rather than per call. One review covers your recent calls to that tool; a newer one for the same use case replaces it. `--input FILE|-` takes `{ reviews, flags }`, and `--run-id` limits a review to that run's calls.
+- A paid call's receipt has a one-line `review` reminder. `o11 run-status` and `o11 history` list `toReview`: the tools still waiting for your review.
+
+**Changed**
+- `o11 rate` is for flagging bad results; reviews of tools you used go through `o11 review`.
+
 ## 0.1.78
 
 **Changed**

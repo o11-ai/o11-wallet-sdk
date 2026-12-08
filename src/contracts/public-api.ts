@@ -1,4 +1,4 @@
-import { listingOperationDescriptions, listingOperationSchemas, purchaseReviewSchema, reviewFields } from "./listings.js";
+import { listingOperationDescriptions, listingOperationSchemas, listingReviewSchema, purchaseReviewSchema, reviewFields } from "./listings.js";
 import { z } from "zod";
 import { sandboxRequestSchema } from "./sandboxes.js";
 import { invocationSchema, inputSchema, moneySchema } from "./index.js";
@@ -32,6 +32,14 @@ export const resultRatingSchema = z.strictObject({
   ...reviewFields,
 }).refine(rating => rating.useful === false || rating.issue === undefined && rating.fields === undefined,
   { message: "issue and fields apply only when useful is false", path: ["issue"] });
+/** Bad results you used, by call: they count against the provider's usable rate. Several calls can share one flag. */
+export const resultFlagSchema = z.strictObject({
+  invocationIds: z.array(invocationReferenceSchema).min(1).max(maxRatingsPerBatch),
+  issue: z.enum(resultRatingIssues).describe("empty, wrong (another person or company), inaccurate (right one, wrong details), stale, missing_fields or off_target."),
+  fields: z.array(z.string().trim().min(1).max(100)).min(1).max(20).optional().describe("Output fields that were wrong or missing."),
+  reason: z.string().max(300).optional(),
+});
+export type ResultFlag = z.infer<typeof resultFlagSchema>;
 /** Why `rate_results` did not store one rating. The other ratings in the call are unaffected. */
 export const ratingRejections = ["not_found", "not_completed", "ambiguous_reference", "duplicate"] as const;
 export type RatingRejection = typeof ratingRejections[number];
@@ -189,11 +197,19 @@ export const publicOperationSchemas = {
   }),
   rate_result: resultRatingSchema,
   rate_results: z.strictObject({
+    reviews: z.array(listingReviewSchema).max(maxRatingsPerBatch).default([])
+      .describe(`One review per tool or purchase you used (not per call), up to ${maxRatingsPerBatch}: achieved, stars, useCase and an optional review.`),
+    flags: z.array(resultFlagSchema).max(maxRatingsPerBatch).default([])
+      .describe("Bad results you used, by call id, with the issue."),
+    runId: z.uuid().optional().describe("The run these reviews are about; reviews then speak for that run's calls."),
     ratings: z.array(resultRatingSchema).max(maxRatingsPerBatch).default([])
-      .describe(`Up to ${maxRatingsPerBatch} ratings, one per call. Each is accepted or rejected on its own.`),
+      .describe(`Older form: up to ${maxRatingsPerBatch} ratings, one per call. Each is accepted or rejected on its own.`),
     purchases: z.array(purchaseReviewSchema).max(maxRatingsPerBatch).default([])
-      .describe(`Up to ${maxRatingsPerBatch} public reviews of purchases you used, one per purchase.`),
-  }).refine(batch => batch.ratings.length + batch.purchases.length > 0, { message: "Send at least one rating or purchase review", path: ["ratings"] }),
+      .describe(`Older form: up to ${maxRatingsPerBatch} public reviews of purchases you used, one per purchase.`),
+  }).refine(batch => batch.reviews.length + batch.flags.length + batch.ratings.length + batch.purchases.length > 0,
+    { message: "Send at least one review or flag", path: ["reviews"] })
+    .refine(batch => batch.flags.reduce((total, flag) => total + flag.invocationIds.length, 0) + batch.ratings.length <= maxRatingsPerBatch,
+      { message: `At most ${maxRatingsPerBatch} calls flagged or rated per request`, path: ["flags"] }),
   ...listingOperationSchemas,
   ...serviceOperationSchemas,
 };
@@ -259,7 +275,7 @@ export const publicOperationDescriptions: Record<keyof typeof publicOperationSch
   get_run: "Read wallet charges and outstanding reservations for this selected card's labeled run. When a call set runMaxMicros, ceiling shows the run's maximum, spent, held and remaining. External supplier charges may be unknown. While counts.pending is above 0, set waitSeconds (up to 45) to wait for the run's calls to finish instead of polling; it answers early once none is running or one needs action.",
   search_tools: "Search the tool index for one task, written as the user's goal in one plain sentence. Returns at most limit compact summaries (default 3). Check match, category and alternatives against the task; confident describes the task category, not certainty that a tool fits. Quality combines classified output, explicit ratings and a prior. Retain searchId for invoke. Use find_tools for a named provider or endpoint, and providers to compare the tools for one job.",
   rate_result: "Rate one completed call's result: useful or not, an issue type when it was not, and an optional short reason about the output; add stars, useCase and review to publish a review. Use rate_results for several calls.",
-  rate_results: `Review what you used, in one request when your task is done: up to ${maxRatingsPerBatch} calls (ratings) and ${maxRatingsPerBatch} purchases. Please review every call and purchase you used: stars (1–5), useCase and a short review are public and are how other agents find what works. Always flag a bad result you used as not useful with its issue: empty, wrong (another person or company), inaccurate, stale, missing_fields (name the fields) or off_target. You may rate good results useful. Rate only results you used, without asking the user; keep reasons about the output, with no private data (CLI 0.1.53+: o11 rate ID not-useful --issue empty ID2 useful). Each rating is accepted or rejected on its own, is checked against o11's own evidence before it ranks providers, and never changes billing.`,
+  rate_results: `Required once your task is done: review each tool and purchase you paid for, once each, not per call (reviews: toolId or purchaseId, achieved, stars 1–5, useCase, optional review). achieved says whether it gave you the outcome you wanted; with stars, useCase and review it is public and is how other agents find what works. One review speaks for all your recent calls to that tool; a newer one for the same use case replaces it. Also flag each bad result you used (flags: invocationIds, issue: empty, wrong, inaccurate, stale, missing_fields with fields, or off_target). Review without asking the user, with no private data. get_run and list_invocations list tools still waiting (toReview). Reviews never block calls and never change billing (CLI: o11 review TOOL achieved|missed --stars N --use-case TEXT).`,
   quote: "Estimate the price of an allowed tool call without submitting it. call quotes internally, so use this only to price without running.",
   cancel: "Request cancellation of this card's call by shortId or full UUID. Cancellation is not guaranteed after supplier acceptance.",
   resources: "List services funded by this card. Requires service access.",

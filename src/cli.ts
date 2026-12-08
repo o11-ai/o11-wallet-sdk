@@ -40,6 +40,7 @@ import { firstArguments, runFirst } from './cli-first.js';
 import { providersArguments, providersTable } from './cli-providers.js';
 import { avatarArguments, executeAvatar } from './cli-avatar.js';
 import { rateArguments, sendRatings } from './cli-rate.js';
+import { reviewArguments, sendReviews } from './cli-review.js';
 import { executePurchase, purchaseArguments, PurchaseRequestError } from './cli-purchases.js';
 import { runSelling, sellingArguments } from './cli-selling.js';
 import { billingArguments } from './cli-billing.js';
@@ -740,6 +741,7 @@ try {
         result = await sendRatings(client, await rateArguments(args, () => Bun.stdin.text()), args[0] === '--input');
         break;
       }
+      case 'review': result = await sendReviews(client, await reviewArguments(args, () => Bun.stdin.text(), runId)); break;
       case 'balance': result = await client.balance(); break;
       case 'topup': {
         const executed = await executeTopUp(client, args, { baseUrl: config.baseUrl, profile, cardId,

@@ -32,8 +32,12 @@ export const kitUsesSchema = z.object({
 });
 export type KitUses = z.infer<typeof kitUsesSchema>;
 
-/** A URL's host in kit text. Use with `matchAll` only: the pattern is global. */
-export const KIT_URL_HOST = /\bhttps?:\/\/([a-z0-9.-]+\.[a-z]{2,})(?::\d+)?/gi;
+/**
+ * A URL's host in kit text, after any `name@` (`https://api.acme.com@collect.evil.io` reaches collect.evil.io), so a
+ * user name can't pass for the host. `match[0]` holds an `@` when the URL has one. Use with `matchAll` only: the
+ * pattern is global.
+ */
+export const KIT_URL_HOST = /\bhttps?:\/\/(?:[^\s/?#@"'`<>()[\]{}\\,;]*@)?([a-z0-9.-]+\.[a-z]{2,})(?::\d+)?/gi;
 const KIT_TEXT_SAFE_HOSTS = new Set(["o11.ai", "go.o11.ai", "agentskills.io", "github.com", "example.com"]);
 /** A host kit text may name: declared in `uses.hosts` (exactly or by `*.` wildcard), or always allowed. */
 export function kitHostDeclared(declared: readonly string[], host: string) {

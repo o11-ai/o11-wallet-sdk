@@ -63,4 +63,6 @@ export const invocationSummarySchema = z.object({
 });
 export const invocationHistoryPageSchema = z.object({
   items: z.array(invocationSummarySchema), cursor: z.string().optional(),
+  /** Tools this page paid for that the workspace has not reviewed since; optional for older servers. */
+  toReview: z.array(z.string()).optional(),
 });

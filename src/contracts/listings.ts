@@ -16,7 +16,24 @@ export const purchaseReviewSchema = z.strictObject({
   ...reviewFields,
   stars: z.number().int().min(1).max(5).describe(reviewFields.stars.description ?? ""),
 });
-export type PurchaseReviewInput = z.infer<typeof purchaseReviewSchema>;
+export type PurchaseReviewInput = z.infer<typeof purchaseReviewSchema> & { achieved?: boolean };
+
+/**
+ * One review of one listing you used: a tool (toolId or listingId) or a purchase. It speaks for all your recent calls
+ * to that tool, so send one per listing, not one per call. A newer review for the same use case replaces the earlier one.
+ */
+export const listingReviewSchema = z.strictObject({
+  toolId: z.string().trim().min(1).max(400).optional().describe("The tool you called, as you called it."),
+  listingId: z.string().trim().min(1).max(400).optional().describe("A listingId from search_listings."),
+  purchaseId: z.uuid().optional().describe("A purchase you used."),
+  achieved: z.boolean().describe("Did it give you the outcome you wanted? Public, and how other agents find what works."),
+  stars: z.number().int().min(1).max(5).describe(reviewFields.stars.description ?? ""),
+  useCase: z.string().trim().min(1).max(120).describe(reviewFields.useCase.description ?? ""),
+  review: reviewFields.review,
+  searchId: reviewFields.searchId,
+}).refine(item => [item.toolId, item.listingId, item.purchaseId].filter(value => value !== undefined).length === 1,
+  { message: "Send exactly one of toolId, listingId or purchaseId", path: ["toolId"] });
+export type ListingReviewInput = z.infer<typeof listingReviewSchema>;
 
 export const listingSorts = ["best", "cheapest", "fastest", "top_rated"] as const;
 export const listingSearchSchema = z.strictObject({

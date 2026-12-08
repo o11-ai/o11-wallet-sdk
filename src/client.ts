@@ -613,9 +613,13 @@ export class ToolClient {
   rateResult(input: z.input<typeof publicOperationSchemas.rate_result>) {
     return this.call("rate_result", publicOperationSchemas.rate_result.parse(input));
   }
-  /** Rate up to 50 completed calls in one request. Each rating is accepted or rejected on its own (`ratings[i].status`). */
+  /**
+   * Reviews of the tools and purchases used, flags on bad results, and per-call ratings, in one request; each is
+   * accepted or rejected on its own. Empty lists are left out: a wallet from before reviews refuses fields it does not know.
+   */
   rateResults(input: z.input<typeof publicOperationSchemas.rate_results>) {
-    return this.call("rate_results", publicOperationSchemas.rate_results.parse(input));
+    const batch = publicOperationSchemas.rate_results.parse(input);
+    return this.call("rate_results", Object.fromEntries(Object.entries(batch).filter(([, value]) => !Array.isArray(value) || value.length > 0)));
   }
   resources() {
     return this.call("resources", {});

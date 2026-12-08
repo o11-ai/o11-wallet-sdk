@@ -111,7 +111,7 @@ export type KitReviewListing = {
   release: string;
   /** The files' digest at submit: what publish and reject must name, so a release changed since can't slip through. */
   digest: string;
-  seller: { slug: string; name: string };
+  seller: { slug: string; name: string; website?: string | null };
   issues: KitIssue[];
   hasScripts: boolean;
   submittedAt: string;
