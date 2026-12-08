@@ -32,7 +32,8 @@ import { accountsArguments, connectionsArguments, runAccounts, topUpArguments } 
 import { teamArguments } from './cli-team.js';
 import { executeTopUp } from './cli-topup.js';
 import { activeKeyProfile, keyArguments, manageKeys, selectDefaultCredentials, forgetKeyLabel } from './cli-keys.js';
-import { fileReport, reportArguments, ReportSubmissionError } from './cli-report.js';
+import { fileReport, reportArguments, ReportSubmissionError, sendWaitingReports } from './cli-report.js';
+import { batchReportHint, errorReportHint, firstReportHint, receiptReportHint } from './cli-report-hint.js';
 import { batchArguments, runBatch } from './cli-batch.js';
 import { runStatusArguments } from './cli-run-status.js';
 import { firstArguments, runFirst } from './cli-first.js';
@@ -108,6 +109,7 @@ function validateArguments() {
   const counts: Record<string, number> = { doctor: 0, balance: 0, logout: 0, permissions: 0, 'revoke-api-key': 1,
     configuration: 1, cancel: 1, retry: 1,
     version: 0, '--version': 0, mcp: 0 };
+  if (command === 'doctor' && args.length === 1 && args[0] === '--fix') return;
   if (command && command in counts) {
     if (args.length !== counts[command] || args.some(arg => arg.startsWith('--')))
       throw new Error(`Use o11 ${command}${counts[command] ? ' ID' : ''}. Run o11 --help for usage`);
@@ -423,7 +425,10 @@ try {
       cardId = uuidFlag('--card', values[++index]);
       continue;
     }
-    if (values[index] === '--run-id') {
+    // In a report the words are free text: `report the --run-id flag fails` is not a run.
+    const chosen = selected[0] === 'wallet' ? selected[1] : selected[0];
+    const reportText = (chosen === 'report' || chosen === 'feedback') && !z.uuid().safeParse(values[index + 1]).success;
+    if (values[index] === '--run-id' && !reportText) {
       if (runId) throw new Error('Supply --run-id once with a UUID');
       runId = uuidFlag('--run-id', values[++index]);
       continue;
@@ -443,11 +448,16 @@ try {
   telemetry.command(command, args);
   // `o11 kit` is the same command as `o11 ostack`, which keeps working for saved prompts and schedules.
   if (command === 'kit') command = 'ostack';
+  // `o11 feedback ...` files the same report.
+  if (command === 'feedback') command = 'report';
   if (command !== "mcp") runId ??= process.env.O11_RUN_ID;
   if (command !== 'login') {
-    const position = (args.includes('--') ? args.slice(0, args.indexOf('--')) : args).indexOf('--card');
+    const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
+    // `report the --card flag is broken --card UUID` keeps its words and still takes the card: in a report only a
+    // --card followed by a UUID is the flag.
+    const position = command === 'report' ? own.findIndex((value, index) => value === '--card' && z.uuid().safeParse(own[index + 1]).success) : own.indexOf('--card');
     if (position >= 0) {
-      if (cardId || (args.includes('--') ? args.slice(0, args.indexOf('--')) : args).lastIndexOf('--card') !== position) throw new Error('Supply --card once with a UUID');
+      if (cardId || (command !== 'report' && own.lastIndexOf('--card') !== position)) throw new Error('Supply --card once with a UUID');
       cardId = uuidFlag('--card', args[position + 1]);
       args.splice(position, 2);
     }
@@ -460,7 +470,10 @@ try {
   if (helpTarget && !isWalletCommand(helpTarget)) throw new Error(unknownCommand(program, helpTarget));
   // ostack prints its own help: `o11 ostack help`, `o11 ostack <command> --help`.
   const ownArgs = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
-  const help = command !== 'ostack' && (rootHelp || ownArgs.includes('--help') || ownArgs.includes('-h'));
+  const asksHelp = ownArgs.includes('--help') || ownArgs.includes('-h');
+  // A report that starts with words is a report even when the words include -h; one that starts with a flag asks for help.
+  const helpFlag = command === 'report' ? asksHelp && ownArgs[0]!.startsWith('-') : asksHelp;
+  const help = command !== 'ostack' && (rootHelp || helpFlag);
   if (!help) validateArguments();
   telemetry.running();
   let cliUpdate: import('./cli-update.js').CliUpdateCheck | undefined;
@@ -514,7 +527,7 @@ try {
   } else if (command === 'report') {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     const parsed = reportArguments(args);
-    print(await fileReport(args, { profile, cardId, runId, version, invocation: recoveryInvocation,
+    print(await fileReport(args, { profile, cardId, runId, version, invocation: recoveryInvocation, cliUpdate,
       ...(parsed.mode === 'input' ? { input: await jsonInput() } : {}) }));
   } else if (command === 'ostack') {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
@@ -547,6 +560,9 @@ try {
         telemetry.loginCompleted('reused' in connected);
       }
       print(connected);
+      // Reports saved while signed out go out now, after the login result is printed; they never fail the login.
+      if (!('code_sent' in connected) && !('mcp_sign_in' in connected))
+        try { for (const note of await sendWaitingReports({ profile: connected.profile ?? profile, version, invocation: recoveryInvocation })) console.error(note); } catch { /* The reports keep waiting. */ }
     } else {
       const { origin, cardId: selectedCard } = keyStdinOptions(args);
       const { exchangeSetupKey } = await import('./setup-key.js');
@@ -569,6 +585,7 @@ try {
       await (await import('./cli-install.js')).linkInstall(config.baseUrl, config.apiKey, { profile });
       telemetry.loginCompleted(false);
       print({ connected: true, server: new URL(config.baseUrl).origin });
+      try { for (const note of await sendWaitingReports({ profile, version, invocation: recoveryInvocation })) console.error(note); } catch { /* The reports keep waiting. */ }
     }
   } else {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
@@ -598,6 +615,10 @@ try {
       }
       case 'doctor':
         { const checks = await client.doctor(); result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin };
+        if (args[0] === '--fix') result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin,
+          ...await (await import('./cli-report-diagnosis.js')).doctorFix({ version, cliUpdate, baseUrl: config.baseUrl, profile,
+            environmentKey: !profile && Boolean(process.env.O11_TOOLS_URL && process.env.O11_API_KEY), cards: checks.cards.items.length,
+            cardId: 'cardId' in checks ? checks.cardId : undefined }) };
         if ('ready' in checks && checks.ready === false) process.exitCode = 2; }
         break;
       case 'cards': result = await client.cards(args[1]); break;
@@ -661,25 +682,25 @@ try {
       case 'invoke': {
         const request = publicOperationSchemas.invoke.parse(await jsonInput());
         const receipt = await client.invoke(request);
-        const printed = { ...receipt, ...invocationFollowup(receipt, { ...executionContext, runId: request.runId ?? client.runId }) };
+        const printed = { ...receipt, ...invocationFollowup(receipt, { ...executionContext, runId: request.runId ?? client.runId }), ...receiptReportHint(profileCli(), receipt) };
         result = await presentLargeResult(printed, receipt.shortId ?? receipt.id);
         break;
       }
       case 'call': case 'status': case 'wait': {
         const executed = await executeInvocation(client, command, args, executionContext);
-        result = executed.result;
+        result = { ...executed.result, ...receiptReportHint(profileCli(), executed.result) };
         process.exitCode = executed.exitCode;
         break;
       }
       case 'batch': {
         const executed = await runBatch(client, { ...batchArguments(args), ...(runId ? { runId } : {}), cwd: process.cwd(), walletOrigin });
-        result = executed.result;
+        result = { ...executed.result, ...batchReportHint(profileCli(), executed.result) };
         process.exitCode = executed.exitCode;
         break;
       }
       case 'first': {
         const executed = await runFirst(client, args, { profile, cardId, runIdSupplied: Boolean(runId), invocation: namedInvocation ?? recoveryInvocation });
-        result = executed.result;
+        result = { ...executed.result, ...firstReportHint(profileCli(), executed.result) };
         process.exitCode = executed.exitCode;
         break;
       }
@@ -793,7 +814,8 @@ try {
         : cause instanceof ToolClientError ? safeHttpError(cause) : 'Submission outcome is uncertain. Inspect history before retrying; reuse this idempotency key.',
       ...(error instanceof PurchaseRequestError ? error.retry : { idempotencyKey: error.idempotencyKey }), ...(retryable !== undefined ? { retryable } : {}), ...(reason ? { reason } : {}),
       ...(code === 'BUSY' && cause instanceof ToolClientError ? { retryAfterSeconds: retryAfterSeconds(cause) } : {}),
-      ...(cause instanceof ToolClientError ? fundingLinks(cause.response, walletOrigin) : {}) }));
+      ...(cause instanceof ToolClientError ? fundingLinks(cause.response, walletOrigin) : {}),
+      ...(purchase ? {} : errorReportHint(profileCli(), cause)) }));
   } else if (error instanceof z.ZodError) {
     const help = command && isWalletCommand(command) ? command + ' --help' : '--help';
     // Zod's own wording names the allowed range or type. Unknown keys are named only when they look like field

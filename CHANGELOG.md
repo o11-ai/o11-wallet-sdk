@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.78
+
+**Changed**
+- `o11 avatar video --capture-id ID` now makes the video with HeyGen Avatar 6 Turbo on your wallet ($0.05 a second at 1080p). Add `--model avatar-x` or `--connection ID` for Captions. `--audio-url` now needs `--model avatar-x`.
+- A Captions command you ran before, run again without `--model avatar-x`, now makes a new paid Avatar 6 video instead of returning the Captions one.
+
+## 0.1.77
+
+**Added**
+- `o11 report what went wrong` takes the text as plain words, and `o11 feedback` is the same command. `report` is in the quick `o11 help` list.
+- A report checks the CLI first and sends what it found: sign-in, key, card, version and whether each agent on the computer lists the o11 MCP server. The answer prints `client.checks`, o11's `diagnosis` and `nextSteps`.
+- `o11 report --fix` and `o11 doctor --fix` update an outdated CLI and check that `o11 mcp` starts. They never edit an agent's config.
+- A failed `call`, `status`, `first` or `batch` prints `report`: the command that reports it.
+- `o11 report` and `o11 feedback` file with any words. Unknown or unusable flags are ignored and listed in `notes`.
+- `o11 report` with no text still files and prints how to add detail.
+- `--kind feedback|dispute`, `-m`, `--message`, `--reason` and piped text are accepted.
+
+**Changed**
+- A report goes through with or without sign-in. Signed out, with a key o11 no longer accepts, or with no card, the CLI files it without a key: o11 gets the text and the CLI's own checks, and the answer has `signedOut: true` and the `o11 login` command. A wallet that does not take such reports yet keeps the report and sends it after the next sign-in.
+- Signed out, `o11 mcp` still starts, with one tool: `feedback`. It files the same report and says to run `o11 login` for the rest.
+- A refused report prints the server's `issues`. "Not confirmed, retry" now appears only when no answer arrived.
+- `report --input` needs only `reason`; `kind` defaults to feedback.
+- With several cards, a report no longer asks for `--card`.
+
 ## 0.1.76
 
 **Added**

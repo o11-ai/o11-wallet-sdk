@@ -27,3 +27,19 @@ export class NotLoggedInError extends Error {
     this.name = "NotLoggedInError";
   }
 }
+
+/** Saved access stopped renewing (ended, or its last refresh is unknown): `o11 login --reauth` is the way back. */
+export class AccessEndedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AccessEndedError";
+  }
+}
+
+/** O11_TOOLS_URL and O11_API_KEY were not set together, so no credential source is usable. */
+export class CredentialSourceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CredentialSourceError";
+  }
+}

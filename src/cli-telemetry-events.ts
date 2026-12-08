@@ -7,6 +7,7 @@ import { TokenNotRenewableError } from "./token-provider.js";
 import { EmailLoginError } from "./email-login.js";
 import { LoginFailedError, NotLoggedInError, type LoginFailureReason } from "./login-errors.js";
 import { loginFailureDetails, networkErrorCode } from "./login-failure-details.js";
+import { isReportCommand, reportCodeForClass, reportFailureProperties } from "./cli-report-telemetry.js";
 
 /**
  * cli_command and cli_login_* events, built from the command line, environment and error only. Pure: the spool
@@ -99,8 +100,18 @@ const errorCode = (body: unknown) => typeof body === "object" && body !== null &
 const loginErrorClass: Record<LoginFailureReason, CliErrorClass> = { timeout: "network", denied: "auth", expired: "auth", network: "network",
   invalid_key: "auth", card_not_found: "not_found", cancelled: "cancelled", rate_limited: "server_4xx", unexpected_address: "unknown",
   check_failed: "network", browser_required: "auth" };
-/** Error class and the wallet's own status, code and request IDs. `phase` is where it was thrown: parsing input or running. */
-export function classifyError(error: unknown, phase: "parse" | "run") {
+/**
+ * Error class and the wallet's own status, code and request IDs. `phase` is where it was thrown: parsing input or running.
+ * A failed `report` or `feedback` always carries one of a few fixed codes (cli-report-telemetry.ts), so its cause can be counted.
+ */
+export function classifyError(error: unknown, phase: "parse" | "run", command?: string) {
+  const report = reportFailureProperties(error);
+  if (report) return report;
+  const classified = classifyCause(error, phase);
+  return command && isReportCommand(command) && !("error_code" in classified)
+    ? { ...classified, error_code: reportCodeForClass(classified.error_class) } : classified;
+}
+function classifyCause(error: unknown, phase: "parse" | "run") {
   const cause = walletError(error);
   if (cause instanceof ToolClientError || cause instanceof CallStreamError && cause.status !== undefined) {
     const status = cause instanceof ToolClientError ? cause.status : cause.status!;

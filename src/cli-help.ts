@@ -12,7 +12,7 @@ const commands = {
   sandbox: ['COMMAND [NAME|ID]', 'Run E2B (default), Boat and Vercel sandboxes through o11'],
   login: ['[--server URL] [--email EMAIL | --code-stdin | --mcp]', 'Connect a wallet'],
   logout: ['', 'End saved access'],
-  doctor: ['', 'Check access and readiness'],
+  doctor: ['[--fix]', 'Check access and readiness; --fix updates the CLI and checks o11 mcp'],
   setup: ['[--verify-mcp]', 'Check access and optionally MCP'],
   keys: ['add|list|activate|remove', 'Manage saved keys'],
   cards: ['[--cursor CURSOR]', 'List available cards'],
@@ -62,7 +62,8 @@ const commands = {
   release: ['RESOURCE_ID', 'Request service release'],
   retry: ['RESOURCE_ID', 'Retry service review'],
   'configure-service': ['JSON', 'Set service renewal controls'],
-  report: ['-t TEXT | --input FILE|-', 'Send feedback or dispute a charge'],
+  report: ['"what went wrong" [--fix] | --input FILE|-', 'Tell o11 what went wrong, in any words'],
+  feedback: ['"what went wrong"', 'Same as report'],
   reports: ['[--input FILE|-]', 'List reports'],
   'report-status': ['ID [--history-cursor CURSOR]', 'Read report updates'],
   'report-info': ['--input FILE|-', 'Add report context'],
@@ -71,8 +72,8 @@ const commands = {
 } as const;
 
 const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'call', 'first', 'status', 'session-id', 'run-status', 'history',
-  'sandbox', 'avatar', 'resources', 'connections'] as const;
-const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack'];
+  'sandbox', 'avatar', 'resources', 'connections', 'report'] as const;
+const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack', 'feedback'];
 const inputFlags = '  --query KEY=VALUE, --path KEY=VALUE, --header "NAME: VALUE"\n  --credential-mode customer --connection ID, --max-cost-micros N';
 const details: Partial<Record<keyof typeof commands, string>> = {
   login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --mcp signs in through an o11 MCP your agent already has: it prints a challenge for the MCP tool connect_cli;\n    --mcp --code CODE then connects for up to 24 hours, with no browser or email\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
@@ -213,7 +214,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   selling: sellingHelp,
   billing: billingHelp,
   resources: '  list [-p PROVIDER] [-t TYPE] [-s STATE] [-l LIMIT] [--cursor CURSOR]\n  get RESOURCE_ID\n  events RESOURCE_ID [-l LIMIT] [--cursor CURSOR]\n  release RESOURCE_ID [-y]',
-  report: '  Attaches this connection\'s calls and refused operations from the last 30 minutes.\n  --since 2h for a longer window (up to 24h), --run UUID for one run, --invocation ID for one call\n  --note FILE, --request-id UUID\n  --retry REQUEST_UUID resumes the saved report.',
+  report: '  o11 report with any words files it: no flags, IDs or card needed. o11 feedback is the same command.\n  A flag it cannot use is ignored and listed in notes.\n  Checks this CLI first (sign-in, card, version, agent MCP entries) and sends what it found.\n  --fix also updates an outdated CLI and checks that o11 mcp starts (signed in only). Signed out, it is filed without a key, with the text and these checks only.\n  Attaches this connection\'s calls and refused operations from the last 30 minutes.\n  Optional: --since 2h (up to 24h), --run UUID, --invocation ID, --kind dispute, --note FILE\n  --retry REQUEST_UUID resumes the saved report.',
   avatar: `  clone --name NAME [--provider captions|heygen|runway] [--connection ID] [--no-open] [--no-wait]
     Prints a link to record a talking video (90 seconds by default), opens it and waits for the take.
     --script TEXT, --seconds 5-120. --collect video|voice|photos (repeat or comma-separate) and --photos 1-5
@@ -223,13 +224,14 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     --image FILE (jpg, png, under 5 MB; up to 5), --portrait FILE. With --video, only one photo is kept:
     --portrait, else the first --image. Without --video the images are photos and the first is the portrait.
     The files are uploaded and saved as the take, with no browser. Running the same command again resumes
-    an unfinished upload. --audio alone saves a voice sample. With --video, Captions needs a photo;
-    Runway needs a photo and --audio; HeyGen needs --video.
-  --provider (default captions) and --connection, your account there (o11 connections PROVIDER):
+    an unfinished upload. --audio alone saves a voice sample. With --video, add a photo unless
+    --provider heygen; Runway needs a photo and --audio; HeyGen needs --video.
+  Without --provider nothing is trained: the capture is ready at once and video makes each video from
+    its portrait and speech, with HeyGen Avatar 6 Turbo unless you name another model.
+  --provider and --connection, your account there (o11 connections PROVIDER), for a trained avatar:
     heygen   Trains from the video and prints a consent link for the person in it (it lasts 24 hours).
     runway   Clones the voice from the audio, then makes the avatar from the portrait. --personality TEXT.
-    captions Keeps no avatar: the capture is ready at once and each video sends the portrait and speech.
-             No connection is needed until the first video.
+    captions The same as no --provider. With --connection, video then uses that Captions key.
     HeyGen and Runway stop after the recording without --connection. Waits up to 30 minutes.
   clone --capture-id ID [--provider P] [--connection ID]  Resume a capture, or attach files to one still
     waiting for its recording. A capture never trains twice on one provider.
@@ -238,27 +240,26 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     this starts a second training.
   status --capture-id ID [--provider P --connection ID]  Show the capture and what each provider made of it;
     with --connection, that provider's live state.
-  video --capture-id ID [--connection ID] [--audio-url URL | --audio FILE] [--yes]
-    Makes one Captions video from the capture's portrait and speech audio, and prints its download link.
-    Captions has no text-to-speech. Without --audio-url or --audio it uses the recording's own audio.
-    Captions takes at most 60 seconds of speech. The video is as long as the audio and costs $1.25 from
-    your o11 wallet for each started 6 seconds: 5 seconds is $1.25, 14 seconds is $3.75, 30 seconds is
-    $6.25. With --connection, Captions bills your own key instead (about $0.90 per 6 seconds) and the
-    wallet is not charged. The length is read from the clip when
-    possible; above $1, video asks for --yes first. A video takes about 2.5 minutes. Running the same
-    command again returns the same video instead of a new charge. --audio FILE is uploaded again on
-    every run, as a new voice capture.
-  video --capture-id ID | --avatar-id ID --model avatar-6|avatar-6-turbo [--resolution 1080p|2K] [--expressiveness default|less]
+  video --capture-id ID | --avatar-id ID [--model avatar-6-turbo|avatar-6] [--resolution 1080p|2K] [--expressiveness default|less]
       [--prompt TEXT] [--audio FILE] [--audio-seconds N] [--yes]
-    Makes the video with HeyGen Avatar 6 through OpenRouter. Nothing is trained: each video sends the
-    capture's portrait (and its MP4 take, when under 50 MB) and speech audio. --avatar-id uses a saved
-    reference avatar (o11.avatar.create) instead: its first photo, clip and voice sample. Per second of video:
-    Avatar 6 $0.10 at 1080p, $0.145 at 2K; Avatar 6 Turbo $0.05 and $0.0875. The wallet holds the
-    clip's length and charges what OpenRouter reports. Before sending it measures the audio and
-    refuses, charging nothing, if the audio runs longer than the hold; --audio-seconds N sets the
-    length when it cannot be read. Speech must be saved in o11, so pass --audio FILE, not --audio-url.
+    Makes one video and prints its download link. The default is HeyGen Avatar 6 Turbo through OpenRouter,
+    on o11's account; --model avatar-6 is the standard model at about twice the price. Nothing is trained:
+    each video sends the capture's portrait (and its MP4 take, when under 50 MB) and speech audio. --avatar-id
+    uses a saved reference avatar (o11.avatar.create) instead: its first photo, clip and voice sample.
+    Without --audio it uses the recording's own audio. Per second of video: Avatar 6 Turbo $0.05 at 1080p,
+    $0.0875 at 2K; Avatar 6 $0.10 and $0.145. The wallet holds the clip's length and charges what
+    OpenRouter reports. Before sending it measures the audio and refuses, charging nothing, if the audio
+    runs longer than the hold; --audio-seconds N sets the length when it cannot be read. Speech must be saved in o11, so pass --audio FILE, not --audio-url.
     --expressiveness less gives calmer gestures; --prompt TEXT directs gestures, expression and camera.
-    Up to 300 seconds of speech; above $1, video asks for --yes first.
+    Up to 300 seconds of speech; above $1, video asks for --yes first. Running the same command again
+    returns the same video instead of a new charge. --audio FILE is uploaded again on every run, as a
+    new voice capture.
+  video --capture-id ID --model avatar-x [--connection ID] [--audio-url URL | --audio FILE] [--yes]
+    Makes the video with Captions instead. --connection ID alone also selects Captions, on your own key.
+    Captions has no text-to-speech and takes at most 60 seconds of speech. The video is as long as the
+    audio and costs $1.25 from your o11 wallet for each started 6 seconds: 5 seconds is $1.25, 14 seconds
+    is $3.75, 30 seconds is $6.25. With --connection, Captions bills your own key instead (about $0.90
+    per 6 seconds) and the wallet is not charged. A video takes about 2.5 minutes.
   --json: clone prints only capture_id, provider, status, avatar_id, avatar_group_id, voice_id and
     consent_url. status and video print the same object with or without it: status the capture with its
     avatars (and live states), video capture_id, provider, invocation_id, download_url and message.

@@ -27,11 +27,18 @@ export async function cloneCaptions(deps: AvatarDeps, initial: Capture): Promise
   if (!initial.portrait_url) return { exitCode: 1, result: summary(initial, 'captions', {
     message: 'This recording has no portrait. Record again with o11 avatar clone --name NAME, or attach one with --image FILE.' }) };
   const capture = providerEntry(initial, 'captions')?.status === 'ready' ? initial : await updateCapture(deps, initial.capture_id, { status: 'ready' });
+  // Without a Captions key the next video is HeyGen Avatar 6 Turbo on o11's account; Captions is used when asked for by name.
+  if (!deps.connectionId) return { exitCode: 0, result: summary(capture, 'captions', {
+    message: 'Ready. Nothing is trained: each video sends this portrait and a speech clip to HeyGen Avatar 6 Turbo. The speech must be audio; '
+      + `${capture.audio_url ? "the recording's own audio is used unless you pass another with --audio FILE"
+        : 'this recording has no speech audio, so pass one with --audio FILE'}. A video takes a few minutes and costs $0.05 from your o11 wallet `
+      + 'for each second at 1080p, up to 300 seconds. For Captions, add --model avatar-x.',
+    nextCommand: deps.command(['avatar', 'video', '--capture-id', capture.capture_id, ...(capture.audio_url ? [] : ['--audio', 'SPEECH.wav'])]) }) };
   return { exitCode: 0, result: summary(capture, 'captions', {
     message: 'Ready. Captions keeps no avatar: each video sends this portrait and a speech clip. Captions has no text-to-speech, so the speech '
       + `must be audio; ${capture.audio_url ? "the recording's own audio is used unless you pass another"
         : 'this recording has no speech audio, so pass one with --audio FILE or --audio-url URL'}. A video takes about 2.5 minutes. ${pricing}`,
-    nextCommand: deps.command(['avatar', 'video', '--capture-id', capture.capture_id, ...(deps.connectionId ? ['--connection', deps.connectionId] : []),
+    nextCommand: deps.command(['avatar', 'video', '--capture-id', capture.capture_id, '--connection', deps.connectionId,
       ...(capture.audio_url ? [] : ['--audio', 'SPEECH.wav'])]) }) };
 }
 
@@ -55,7 +62,7 @@ export async function videoKey(captureId: string, audioSource: string, portraitU
   return `avatar-video:${captureId}:${Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** One Captions video from a capture's fresh portrait and a speech clip, waiting up to 10 minutes for the file. */
+/** One Captions video from a capture's fresh portrait and a speech clip, waiting up to 10 minutes for the file. Runs only when Captions is named. */
 export async function makeVideo(deps: AvatarDeps, options: VideoOptions): Promise<VideoOutcome> {
   const capture = await getCapture(deps, options.captureId);
   const base = { capture_id: capture.capture_id, provider: 'captions' }, ownKey = !!deps.connectionId;
@@ -79,7 +86,7 @@ export async function makeVideo(deps: AvatarDeps, options: VideoOptions): Promis
       : `The speech is about ${rounded} seconds, so the video costs ${dollars(cost)} from your o11 wallet.`);
     if (cost > costGateDollars && !options.yes) return { exitCode: 2, result: { ...base, audio_seconds: rounded, estimated_cost_usd: Number(cost.toFixed(2)),
       message: `Nothing was sent. Rerun with --yes to spend about ${dollars(cost)}, or pass a shorter clip with --audio-url URL or --audio FILE. ${pricing}`,
-      resumeCommand: deps.command(['avatar', 'video', '--capture-id', capture.capture_id, ...(deps.connectionId ? ['--connection', deps.connectionId] : []),
+      resumeCommand: deps.command(['avatar', 'video', '--capture-id', capture.capture_id, '--model', 'avatar-x', ...(deps.connectionId ? ['--connection', deps.connectionId] : []),
         ...(options.audioUrl ? ['--audio-url', options.audioUrl] : []), '--yes']) } };
   } else deps.notice(`The clip's length could not be read. Captions takes at most 60 seconds of speech. ${pricing}`);
   if (options.audioFile) audioUrl = await options.audioFile.upload(capture.name ?? 'Speech');
@@ -102,7 +109,8 @@ export async function makeVideo(deps: AvatarDeps, options: VideoOptions): Promis
     else if (!ownKey && error instanceof ToolCallError && error.cause instanceof ToolClientError && error.cause.status === 400
       && (error.cause.response as { error?: unknown } | undefined)?.error === 'NOT_CONFIGURED')
       return { exitCode: 1, result: { ...base, message: "o11's Captions account is not available here yet, so nothing was sent or charged. "
-        + 'Use your own Captions key: connect it in the wallet, find its ID with o11 connections captions, then run this again with --connection ID.',
+        + 'Use your own Captions key: connect it in the wallet, find its ID with o11 connections captions, then run this again with --connection ID. '
+        + 'Or leave out --model avatar-x to make the video with HeyGen Avatar 6.',
         resumeCommand: deps.command(['avatar', 'video', '--capture-id', capture.capture_id, '--connection', 'CONNECTION_ID',
           ...(options.audioUrl ? ['--audio-url', options.audioUrl] : []), ...(options.yes ? ['--yes'] : [])]) } };
     else throw error;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { tokenRequest, walletOrigin } from "./access-tokens.js";
 import { serializedTokenProvider, TokenNotRenewableError, type AccessTokenProvider } from "./token-provider.js";
-import { NotLoggedInError } from "./login-errors.js";
+import { AccessEndedError, CredentialSourceError, NotLoggedInError } from "./login-errors.js";
 
 const schema = z.object({ baseUrl: z.url(), apiKey: z.string().startsWith("o11_"), resource: z.url().optional(), refreshToken: z.string().min(40).optional(), expiresAt: z.number().int().positive().optional(), refreshState: z.enum(["uncertain", "ended"]).optional(),
   /** A partner key acts for this customer (X-Customer). Read from O11_CUSTOMER with an environment key; never saved. */
@@ -39,14 +39,14 @@ export async function readConfig(profile?: string, options: { refresh?: boolean 
   const saved = schema.parse(JSON.parse(await readFile(file, "utf8")));
   // Credentials and their destination must come from the same source.
   if (!selected && (process.env.O11_TOOLS_URL || process.env.O11_API_KEY))
-    throw new Error("Set both O11_TOOLS_URL and O11_API_KEY, or unset both to use saved access");
+    throw new CredentialSourceError("Set both O11_TOOLS_URL and O11_API_KEY, or unset both to use saved access");
   if (options.refresh === false) return saved;
   assertRefreshState(saved);
   if (saved.refreshToken && saved.expiresAt && saved.expiresAt < Date.now() + 60000) return renewConfig(profile);
   return saved;
 }
 function assertRefreshState(config: ToolConfig) {
-  if (config.refreshState) throw new Error(config.refreshState === "uncertain"
+  if (config.refreshState) throw new AccessEndedError(config.refreshState === "uncertain"
     ? "The last refresh result is unknown. Run o11 login --server URL --reauth to reconnect; retrying the old refresh token could revoke this connection."
     : "Agent access ended. Run o11 login --server URL --reauth to reconnect.");
 }
@@ -66,7 +66,7 @@ export function renewConfig(profile?: string, rejectedToken?: string): Promise<T
     if (!result.tokens) {
       if (result.ambiguous || result.error === "invalid_grant")
         await writeConfig({ ...current, refreshState: result.ambiguous ? "uncertain" : "ended" }, profile);
-      throw new Error(result.ambiguous ? "The refresh result is unknown. Run o11 login --server URL --reauth to reconnect." : "Could not renew agent access. Run o11 login --server URL --reauth to reconnect.");
+      throw new AccessEndedError(result.ambiguous ? "The refresh result is unknown. Run o11 login --server URL --reauth to reconnect." : "Could not renew agent access. Run o11 login --server URL --reauth to reconnect.");
     }
     const renewed = { ...current, apiKey: result.tokens.access_token, refreshToken: result.tokens.refresh_token, expiresAt: Date.now() + result.tokens.expires_in * 1000 };
     await writeConfig(renewed, profile);

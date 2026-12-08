@@ -1,4 +1,5 @@
 import { isatty } from "node:tty";
+import { reportFlagNames } from './cli-report-arguments.js';
 import { installIdSync, installTrackingEnabled, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
 import { lastWalletResponse, useInstallId } from "./cli-telemetry-context.js";
@@ -6,6 +7,7 @@ import { classifyError, commandName, flagNames, loginFailureProperties, loginFai
   type LoginMethod, type ProfileKind, type SpooledEvent } from "./cli-telemetry-events.js";
 import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
 import { compiledCli } from "./cli-update.js";
+import { reportOutcomeProperties } from "./cli-report-telemetry.js";
 import type { LoginAuth } from "./browser-login.js";
 
 /**
@@ -27,7 +29,11 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   const state: { command: string; subcommand?: string; phase: "parse" | "run"; error?: Properties; profileKind?: ProfileKind;
     runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { method: LoginMethod; started: number; auth?: LoginAuth } } =
     { command: "other", phase: "parse", transport: "http" };
-  const flags = flagNames(argv);
+  // A report's words are free text, so only the command's own flag names are kept.
+  const valued = ['--profile', '--card', '--run-id'];
+  const command = argv.filter((value, index) => !value.startsWith('-') && !valued.includes(argv[index - 1] ?? '') && value !== 'wallet')[0];
+  const reporting = command === 'report' || command === 'feedback';
+  const flags = flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));
   let environment: Properties = {};
   const commandEvent = (exitCode: number): SpooledEvent => {
     const last = lastWalletResponse;
@@ -39,6 +45,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
       // A failure carries its own status and IDs; a success reports the last wallet answer.
       ...state.error ?? { ...(last.status ? { http_status: last.status } : {}), ...(last.requestId ? { request_id: last.requestId } : {}),
         ...(last.callId ? { call_id: last.callId } : {}) },
+      // report and feedback: how the report was filed. A failure carries error_code instead.
+      ...reportOutcomeProperties(state.command, Boolean(state.error)),
     });
   };
   if (enabled) {
@@ -70,7 +78,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     /** The wallet this command talks to; its events are posted there. */
     wallet(baseUrl: string) { try { const origin = walletOrigin(baseUrl); if (origin !== reportOrigin()) state.origin = origin; } catch { /* default origin */ } },
     run(runId: string) { state.runId = runId; },
-    failed(error: unknown) { state.error = classifyError(error, state.phase); },
+    failed(error: unknown) { state.error = classifyError(error, state.phase, state.command); },
     /** This process hands over to the updated CLI, which records the same command itself. */
     autoUpdate() { state.autoUpdate = true; },
     loginStarted(method: LoginMethod) {

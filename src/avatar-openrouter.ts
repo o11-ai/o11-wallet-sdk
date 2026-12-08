@@ -5,9 +5,11 @@ import { costGateDollars, videoKey, videoWaitMs, type VideoOptions, type VideoOu
 /** HeyGen Avatar 6 through OpenRouter: no avatar is trained, each video sends the recording's portrait (and clip) and speech. */
 export const avatar6Models = { 'avatar-6': 'openrouter.video.heygen-avatar-6', 'avatar-6-turbo': 'openrouter.video.heygen-avatar-6-turbo' } as const;
 export type Avatar6Model = keyof typeof avatar6Models;
+/** What o11 avatar video uses when no --model is given. */
+export const defaultAvatar6Model: Avatar6Model = 'avatar-6-turbo';
 export const avatar6Resolutions = ['1080p', '2K'] as const;
 export type Avatar6Resolution = typeof avatar6Resolutions[number];
-/** OpenRouter's published dollars per second of video (catalog/openrouter-video-models.json); the wallet charges OpenRouter's reported cost. */
+/** OpenRouter's published dollars per second of video (tool-connectors catalog/openrouter-video-snapshot.json); the wallet charges OpenRouter's reported cost. */
 const ratePerSecond: Record<Avatar6Model, Record<Avatar6Resolution, number>> = {
   'avatar-6': { '1080p': 0.1, '2K': 0.145 }, 'avatar-6-turbo': { '1080p': 0.05, '2K': 0.0875 } };
 export const avatar6MaxSeconds = 300;

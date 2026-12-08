@@ -24,12 +24,32 @@ const references = {
   since: reportWindowSchema.optional()
     .describe('Attach this connection\'s calls and refused operations on this card from this window (up to 100 each), such as 30m or 2h (at most 24h). With no runId, invocationIds or since, a new report attaches the last 30 minutes.'),
 };
+/**
+ * What the reporting client found when it checked itself: the CLI's version, sign-in, update and MCP bridge checks.
+ * Descriptions only, never keys, paths under the home directory or command output. Stored with the report's evidence.
+ * Over MCP o11 fills it in when it is absent: source mcp, and name and version when the client's request states them.
+ */
+export const reportClientCheckSchema = z.strictObject({ id: text(60), ok: z.boolean(), detail: text(300).optional(), fix: text(300).optional() });
+export const reportClientSchema = z.strictObject({ source: z.enum(['cli', 'mcp']), name: text(100).optional(), version: text(40).optional(),
+  latestVersion: text(40).optional(), platform: text(80).optional(), checks: z.array(reportClientCheckSchema).max(30).default([]) });
+/** One thing o11 worked out from a report's evidence, with the step that fixes it when there is one. */
+export const reportDiagnosisSchema = z.object({ code: z.string(), count: z.number().int().positive(), problem: z.string(),
+  fix: z.string().optional() });
 /** Like call's idempotencyKey: o11 generates one when omitted and returns it, for an identical retry. */
 const requestIdSchema = z.uuid().optional();
-export const createReportSchema = z.strictObject({ requestId: requestIdSchema, kind: reportKindSchema,
-  reason: text(4000), intent: text(2000).optional(), ...references,
+export const createReportSchema = z.strictObject({ requestId: requestIdSchema, kind: reportKindSchema.default('feedback'),
+  reason: text(4000), intent: text(2000).optional(), client: reportClientSchema.optional(), ...references,
 }).refine(value => value.kind !== 'dispute' || value.invocationIds.length > 0,
   { message: 'A dispute needs at least one invocation from this connection and card.', path: ['invocationIds'] });
+/**
+ * A report from a client with no working key: signed out, a rejected key, or a failed setup. The random install ID
+ * stands in for the reporter. Text and the client's self-check only; it names no calls, so nothing is read back.
+ */
+export const signedOutReportPath = '/v1/reports/signed-out';
+export const signedOutReportSchema = z.strictObject({ requestId: z.uuid(), installId: z.uuid(), reason: text(4000),
+  intent: text(2000).optional(), client: reportClientSchema.optional() });
+export const signedOutReportResultSchema = z.object({ id: z.uuid(), status: reportStatusSchema, requestId: z.uuid() });
+export type SignedOutReport = z.infer<typeof signedOutReportSchema>;
 export const getReportSchema = z.strictObject({ id: z.uuid(), historyCursor: z.string().max(1000).optional() });
 export const listReportsSchema = z.strictObject({ status: z.union([reportStatusSchema, z.literal('all')]).default('all'),
   kind: z.union([reportKindSchema, z.literal('all')]).default('all'), cursor: z.string().max(1000).optional(),
@@ -54,7 +74,7 @@ export const reportEvidenceSchema = z.object({ discoverQueries: z.array(z.string
     truncated: z.boolean() })).default([]),
   windows: z.array(z.object({ since: z.string(), from: z.iso.datetime(), to: z.iso.datetime(),
     attachedCount: z.number().int().nonnegative(), requestCount: z.number().int().nonnegative(), truncated: z.boolean() })).default([]),
-  requests: z.array(reportRequestSchema).default([]) });
+  requests: z.array(reportRequestSchema).default([]), client: reportClientSchema.optional() });
 export const reportSummarySchema = z.object({ id: z.uuid(), kind: reportKindSchema, status: reportStatusSchema,
   revision: z.number().int().positive(), reason: z.string(), intent: z.string().nullable(), organizationId: z.string().optional(),
   cardId: z.uuid(), reporterId: z.string().optional(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
@@ -68,6 +88,10 @@ export const reportDetailSchema = reportSummarySchema.extend({
   /** The create_report or add_report_info request this answers, as sent or generated; absent on reads. */
   requestId: z.uuid().optional(), evidence: reportEvidenceSchema, history: z.array(reportEventSchema),
   historyCursor: z.string().nullable().default(null),
+  /** Worked out from the evidence on every read; never stored. */
+  diagnosis: z.array(reportDiagnosisSchema).default([]),
+  /** What o11 changed in the request to accept it, such as a toolIds entry it left out; only on the answer to that request. */
+  notes: z.array(z.string()).optional(),
   currentInvocations: z.array(reportInvocationSchema.extend({ observedAt: z.iso.datetime() })).default([]) });
 export const reportPageSchema = z.object({ items: z.array(reportSummarySchema), cursor: z.string().nullable(), total: z.number().int().nonnegative() });
 export const reportAdminListSchema = listReportsSchema.extend({ action: z.literal('report.list'),
@@ -85,14 +109,18 @@ export const reportAdminInputSchema = z.discriminatedUnion('action', [reportAdmi
   reportAdminGetSchema, reportAdminUpdateSchema]);
 export const reportOperationSchemas = { create_report: createReportSchema, get_report: getReportSchema,
   list_reports: listReportsSchema, add_report_info: addReportInfoSchema };
-export const reportReasonInstructions = 'Report a problem once you have confirmed it is a real defect: your input and tool choice were right, and the receipt shows the failure or it happens again. Expected outcomes are not defects: no match, empty results, or an input error you caused and fixed. File one report per distinct problem, not per retry, at the end of the task or when it blocks you. Say what you expected and what happened; leave the cause unknown unless the evidence shows it. o11 attaches the evidence: o11 report -t "what went wrong" attaches this connection\'s calls and refused operations on this card from the last 30 minutes, up to 100 each; add --since 2h for a longer window, -r RUN_UUID for one run, or --invocation ID for one call. MCP and JSON callers send reason with optional since, runId or invocationIds. Never paste conversations, prompts, credentials or provider output. Do not spend only to file a report. Continue other work.';
+/** The least a report needs, said in one line wherever a request is refused. */
+export const reportInputHint = 'Send {"reason":"what went wrong"}. Everything else is optional: since, runId, invocationIds, intent, kind (feedback or dispute).';
+export const reportReasonInstructions = 'When the user asks you to report something to o11, file it right away in their words; you do not need to prove a defect first. On your own initiative, report only a confirmed defect: your input and tool choice were right, and the receipt shows the failure or it happens again. Unprompted, expected outcomes are not defects: no match, empty results, or an input error you caused and fixed. File one report per distinct problem, not per retry. Say what you expected and what happened; leave the cause unknown unless the evidence shows it. o11 attaches the evidence: o11 report "what went wrong" attaches this connection\'s calls and refused operations on this card from the last 30 minutes, up to 100 each; add --since 2h for a longer window, -r RUN_UUID for one run, or --invocation ID for one call. MCP and JSON callers send reason alone, with optional since, runId or invocationIds. The answer has diagnosis: what o11 read from the evidence, and the step that fixes it when there is one. Never paste conversations, prompts, credentials or provider output. Do not spend only to file a report. Continue other work.';
 export const reportOperationDescriptions = {
-  create_report: `${reportReasonInstructions} Use feedback for catalog, setup or platform problems; dispute for unusable results after checking the inputs and tool. requestId is optional: o11 generates one and returns it; reuse it only for an identical retry. Disputes require owned invocationIds. This does not issue a refund.`,
-  get_report: 'Read this connection and card’s report, original evidence and current invocation summaries. Follow historyCursor with the same report ID for older public updates. Internal staff notes are private.',
+  create_report: `${reportReasonInstructions} reason alone is enough: no cardId or call lookup, recent calls attach by themselves, and a reference o11 cannot use is left out with a note. kind defaults to feedback; dispute (unusable results) needs owned invocationIds. requestId is optional; reuse the returned one only for an identical retry. No refund.`,
+  get_report: 'Read this connection and card’s report, original evidence, diagnosis and current invocation summaries. Follow historyCursor with the same report ID for older public updates. Internal staff notes are private.',
   list_reports: 'List this connection and card’s reports. Follow cursor for more.',
   add_report_info: 'Add a redacted reply or owned evidence to an existing report. requestId is optional: o11 generates one and returns it; reuse it only for an identical retry. Supply the current expectedRevision.',
 };
 export type CreateReport = z.infer<typeof createReportSchema>;
+export type ReportClient = z.infer<typeof reportClientSchema>;
+export type ReportDiagnosis = z.infer<typeof reportDiagnosisSchema>;
 export type ReportEvidence = z.infer<typeof reportEvidenceSchema>;
 export type ReportDetail = z.infer<typeof reportDetailSchema>;
 export type ReportStatus = z.infer<typeof reportStatusSchema>;

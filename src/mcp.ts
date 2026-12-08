@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { parseCardAccessUrl } from './contracts/card-access.js';
 import { readConfig, profileTokenProvider } from './config.js';
+import { AccessEndedError, CredentialSourceError, NotLoggedInError } from './login-errors.js';
 import { compactToolCallResult } from './cli-result-file.js';
 import { z } from 'zod';
 import { version } from '../package.json';
@@ -31,11 +32,16 @@ async function connectSavedMcp(profile?: string, signal?: AbortSignal) {
     authProvider: { token: () => tokens.getAccessToken() },
   });
   try { await client.connect(transport, { signal }); }
-  catch { await client.close(); throw new Error('MCP could not connect using saved access. Run doctor; no browser was opened.'); }
+  catch (error) {
+    await client.close();
+    // Ended access keeps its type, so the bridge can still start with feedback (serveSignedOut).
+    if (error instanceof AccessEndedError) throw error;
+    throw new Error('MCP could not connect using saved access. Run doctor; no browser was opened.');
+  }
   return client;
 }
 
-export async function verifyMcpBridge(profile?: string, cardId?: string) {
+export async function verifyMcpBridge(profile?: string, cardId?: string, timeoutMs = 20000) {
   const client = new Client({ name: 'o11-wallet-setup', version }, { versionNegotiation: { mode: 'legacy' } });
   if (!compiledCli && !process.argv[1]) return { status: 'failed' as const, message: 'The CLI entry could not be located. Run setup through o11.' };
   const [command, ...entry] = compiledCli ? [process.execPath] : [process.execPath, process.argv[1]!];
@@ -44,7 +50,7 @@ export async function verifyMcpBridge(profile?: string, cardId?: string) {
     env: Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     stderr: 'pipe',
   });
-  const signal = AbortSignal.timeout(20000);
+  const signal = AbortSignal.timeout(timeoutMs);
   try {
     await client.connect(transport, { signal });
     const listed = await client.listTools(undefined, { signal });
@@ -62,8 +68,48 @@ export async function verifyMcpBridge(profile?: string, cardId?: string) {
   } finally { await client.close(); await transport.close(); }
 }
 
+/**
+ * With no saved access there is no wallet to bridge to. The server still starts with one tool, so an agent whose
+ * setup or sign-in failed can say so to o11 instead of finding no o11 server at all.
+ */
+async function serveSignedOut(profile: string | undefined) {
+  const login = `o11${profile ? ` --profile ${profile}` : ''} login`;
+  const tool = { name: 'feedback', description: `Report a problem or send feedback to o11. Works without sign-in: {"reason":"what went wrong"}. Every other o11 tool needs sign-in: run ${login}, then restart this MCP server.`,
+    inputSchema: { type: 'object' as const, properties: { action: { type: 'string', enum: ['report'] }, reason: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['reason'] } };
+  const connection = serveStdio(() => {
+    const server = new McpServer({ name: 'o11-wallet', version }, { capabilities: { tools: {} },
+      instructions: `o11 is not signed in on this computer, so only feedback works here. To use o11, run ${login} in a terminal, then restart this MCP server. To report a setup or sign-in problem now, call feedback with a reason.` });
+    server.server.setRequestHandler('tools/list', async () => ({ tools: [tool] }));
+    server.server.setRequestHandler('tools/call', async ({ params }) => {
+      const reason = z.object({ reason: z.string().trim().min(1).max(4000) }).safeParse(params.arguments);
+      if (params.name !== tool.name || !reason.success)
+        return { isError: true, content: [{ type: 'text' as const, text: `Only feedback works before sign-in: {"reason":"what went wrong"}. For other tools run ${login}, then restart this MCP server.` }] };
+      try {
+        const { fileReport } = await import('./cli-report.js');
+        // After `--` the reason is text whatever it looks like: a reason of "--note=/path" must never be read as a flag.
+        const filed = await fileReport(['--', reason.data.reason], { profile, version, source: 'mcp' });
+        return { content: [{ type: 'text' as const, text: JSON.stringify(filed) }] };
+      } catch (error) {
+        const { ReportSubmissionError } = await import('./cli-report-errors.js');
+        const text = error instanceof ReportSubmissionError ? JSON.stringify({ ...error.details, message: error.message }) : 'The report could not be saved.';
+        return { isError: true, content: [{ type: 'text' as const, text }] };
+      }
+    });
+    return server;
+  });
+  process.stdin.once('end', () => void connection.close());
+  process.once('SIGINT', () => void connection.close());
+  process.once('SIGTERM', () => void connection.close());
+}
+
 export async function serveMcp(profile?: string) {
-  const client = await connectSavedMcp(profile);
+  let client: Client;
+  try { client = await connectSavedMcp(profile); }
+  catch (error) {
+    // Only a missing or ended login. A wallet that could not be reached keeps failing as before, so a retry can work.
+    if (error instanceof NotLoggedInError || error instanceof AccessEndedError || error instanceof CredentialSourceError) return serveSignedOut(profile);
+    throw error;
+  }
   const connection = serveStdio(() => {
     const server = new McpServer({ name: 'o11-wallet', version }, {
       capabilities: { tools: {} }, instructions: client.getInstructions(),

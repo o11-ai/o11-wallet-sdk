@@ -2,6 +2,9 @@
 
 `o11 ostack setup status` shows the sections newer than the version a person last reviewed, so the agent can say what changed. Keep each entry to what a user would notice.
 
+## 0.13.5
+- Twin and UGC talking clips are made with HeyGen Avatar 6 Turbo by default; ask for Captions by name.
+
 ## 0.13.4
 - SEO: when your agent can't read Search Console, it sends you a link instead of pointing you to the wallet. If you already connected your Google account, the link adds it to your agent's card in one click, with no new sign-in.
 
