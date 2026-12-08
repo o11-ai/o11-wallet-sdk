@@ -2,7 +2,7 @@ import { isatty } from "node:tty";
 import { reportFlagNames } from './cli-report-arguments.js';
 import { installIdSync, installTrackingEnabled, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
-import { lastWalletResponse, useInstallId } from "./cli-telemetry-context.js";
+import { lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
 import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, runEnvironment, subcommandName, telemetryEvent,
   type LoginMethod, type ProfileKind, type SpooledEvent } from "./cli-telemetry-events.js";
 import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
@@ -36,7 +36,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   const flags = flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));
   let environment: Properties = {};
   const commandEvent = (exitCode: number): SpooledEvent => {
-    const last = lastWalletResponse;
+    const last = lastWalletResponse, client = notedMcpClient();
     return telemetryEvent("cli_command", {
       // An unknown command's flags may be anything typed, so only a known command's flag names are kept.
       ...environment, command: state.command, ...(state.subcommand ? { subcommand: state.subcommand } : {}), flags: state.command === "other" ? [] : flags,
@@ -45,6 +45,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
       // A failure carries its own status and IDs; a success reports the last wallet answer.
       ...state.error ?? { ...(last.status ? { http_status: last.status } : {}), ...(last.requestId ? { request_id: last.requestId } : {}),
         ...(last.callId ? { call_id: last.callId } : {}) },
+      // `o11 mcp`: the agent that started the bridge, by the name it gave.
+      ...(state.command === "mcp" && client ? { mcp_client: client.name, ...(client.version ? { mcp_client_version: client.version } : {}) } : {}),
       // report and feedback: how the report was filed. A failure carries error_code instead.
       ...reportOutcomeProperties(state.command, Boolean(state.error)),
     });
@@ -54,6 +56,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     useInstallId(id);
     if (id) flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
     environment = runEnvironment(process.env, { stdin: isatty(0), stdout: isatty(1) }, { version, standalone: compiledCli });
+    // Wallet requests carry the same host, so the wallet's own events can be split by the agent that ran the CLI.
+    noteAgentHost(typeof environment.agent_host === "string" ? environment.agent_host : undefined);
     // After an auto-update hand-off the updated child records this command itself (auto_update: child), so the parent stays quiet.
     process.once("exit", code => { if (!state.autoUpdate) appendSpoolSync([withOrigin(commandEvent(code))]); });
   }

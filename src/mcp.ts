@@ -10,7 +10,7 @@ import { AccessEndedError, CredentialSourceError, NotLoggedInError } from './log
 import { compactToolCallResult } from './cli-result-file.js';
 import { z } from 'zod';
 import { version } from '../package.json';
-import { noteMcpClient, telemetryHeaders } from './cli-telemetry-context.js';
+import { mcpSessionHeader, mcpSessionMark, noteMcpBridge, noteMcpClient, telemetryHeaders } from './cli-telemetry-context.js';
 
 const cardsCheckSchema = z.object({ items: z.array(z.object({ id: z.uuid() })) });
 
@@ -24,10 +24,17 @@ async function connectSavedMcp(profile?: string, signal?: AbortSignal) {
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
     requestInit: { redirect: 'error', headers: { [cliVersionHeader]: version } },
     // Telemetry headers are read per request: under `o11 mcp` the agent's name is known only after it initializes.
-    fetch: (url, init) => {
+    fetch: async (url, init) => {
       const headers = new Headers(init?.headers);
       for (const [name, value] of Object.entries(telemetryHeaders())) headers.set(name, value);
-      return fetch(url, { ...init, headers });
+      // Only a request the wallet answers counts as the one that opened the session.
+      const mark = init?.method === 'POST' ? mcpSessionMark() : undefined;
+      if (mark?.value) headers.set(mcpSessionHeader, mark.value);
+      try {
+        const response = await fetch(url, { ...init, headers });
+        mark?.settle(response.ok);
+        return response;
+      } catch (error) { mark?.settle(false); throw error; }
     },
     authProvider: { token: () => tokens.getAccessToken() },
   });
@@ -102,8 +109,19 @@ async function serveSignedOut(profile: string | undefined) {
   process.once('SIGTERM', () => void connection.close());
 }
 
+/**
+ * A request from the agent, with its name: from its initialize handshake, or, for an agent that sends none (protocol
+ * 2026-07-28), from the request's own envelope, which the server lifts out of `_meta`.
+ */
+function noteAgent(server: McpServer, envelope: object | undefined) {
+  const stated: unknown = envelope && Object.entries(envelope).find(([key]) => key === 'io.modelcontextprotocol/clientInfo' || key === 'clientInfo')?.[1];
+  noteMcpClient(stated && typeof stated === 'object' ? stated : server.server.getClientVersion());
+}
+
 export async function serveMcp(profile?: string) {
   let client: Client;
+  // The wallet records this session on the first request the agent makes, under the name the agent gave.
+  noteMcpBridge();
   try { client = await connectSavedMcp(profile); }
   catch (error) {
     // Only a missing or ended login. A wallet that could not be reached keeps failing as before, so a retry can work.
@@ -114,13 +132,13 @@ export async function serveMcp(profile?: string) {
     const server = new McpServer({ name: 'o11-wallet', version }, {
       capabilities: { tools: {} }, instructions: client.getInstructions(),
     });
-    server.server.setRequestHandler('tools/list', async ({ params }) => {
-      noteMcpClient(server.server.getClientVersion());
+    server.server.setRequestHandler('tools/list', async ({ params }, context) => {
+      noteAgent(server, context.mcpReq.envelope);
       try { return await client.listTools(params); }
       catch { throw new Error('Wallet tools could not be listed. Run doctor; no browser was opened.'); }
     });
     server.server.setRequestHandler('tools/call', async ({ params }, context) => {
-      noteMcpClient(server.server.getClientVersion());
+      noteAgent(server, context.mcpReq.envelope);
       try { return await compactToolCallResult(await client.callTool(params, { signal: context.mcpReq.signal }), params.name); }
       catch { throw new Error('Wallet request failed. Check saved access or the existing invocation before retrying.'); }
     });

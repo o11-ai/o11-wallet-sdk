@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.80
+
+**Changed**
+- Wallet requests carry the coding agent the CLI runs in (`x-o11-agent-host`: `claude-code`, `cursor`, `codex` and others, detected from environment variable names), so calls made through the CLI are counted under that agent instead of under the CLI. Off with `O11_TELEMETRY=0` or `DO_NOT_TRACK=1`, like the install ID.
+- `o11 mcp` sessions are counted under the agent that started the bridge. The wallet records the session on the first request sent after the agent gives its name, and the command's usage event carries that name too.
+
+**Fixed**
+- `o11 mcp` now reads the name of an agent that sends it with each request and no `initialize` handshake. Calls from those agents were counted with no client name.
+- Codex shells marked only by `CODEX_THREAD_ID` or `CODEX_SESSION_ID` are detected as Codex.
+
 ## 0.1.79
 
 **Added**

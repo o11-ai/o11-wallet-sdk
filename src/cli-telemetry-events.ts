@@ -67,6 +67,7 @@ const ciVariables: [string, string][] = [["GITHUB_ACTIONS", "github-actions"], [
 /** Coding agents that mark the shells they start. Only presence is read, never the value. */
 const agentVariables: [string, string][] = [["CLAUDECODE", "claude-code"], ["CLAUDE_CODE_ENTRYPOINT", "claude-code"],
   ["CODEX_SANDBOX", "codex"], ["CODEX_SANDBOX_NETWORK_DISABLED", "codex"], ["CODEX_MANAGED_BY_NPM", "codex"], ["CODEX_HOME", "codex"],
+  ["CODEX_THREAD_ID", "codex"], ["CODEX_SESSION_ID", "codex"],
   ["CURSOR_AGENT", "cursor"], ["CURSOR_TRACE_ID", "cursor"], ["GEMINI_CLI", "gemini-cli"], ["OPENCODE", "opencode"],
   ["AMP_HOME", "amp"], ["GOOSE_TERMINAL", "goose"], ["CLINE_ACTIVE", "cline"], ["AIDER_MODEL", "aider"],
   ["REPL_ID", "replit"], ["COPILOT_AGENT_ACTION", "copilot"]];

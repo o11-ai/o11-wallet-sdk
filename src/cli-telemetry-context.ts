@@ -15,18 +15,54 @@ export function useInstallId(id: string | undefined) {
   installId = id;
 }
 
-export const mcpClientHeader = "x-o11-mcp-client";
-let mcpClient: string | undefined;
-/** The agent that started `o11 mcp` (its initialize clientInfo), kept only when telemetry is on. */
-export function noteMcpClient(client: { name: string; version: string } | undefined) {
-  if (!enabled || !client) return;
-  const name = client.name.replace(/[^A-Za-z0-9 ._@()-]/g, "").slice(0, 100), version = client.version.replace(/[^A-Za-z0-9._+-]/g, "").slice(0, 50);
-  mcpClient = name ? (version ? `${name}/${version}` : name) : undefined;
+export const mcpClientHeader = "x-o11-mcp-client", mcpSessionHeader = "x-o11-mcp-session", agentHostHeader = "x-o11-agent-host";
+let mcpClient: string | undefined, agentHost: string | undefined;
+/** `o11 mcp` only. pending: connected, agent silent. start: the agent has asked for something. sending: that request is on its way. */
+let bridge: "pending" | "start" | "sending" | "open" | undefined;
+/** The coding agent whose shell started this CLI (cli-telemetry-events.ts), kept only when telemetry is on. */
+export function noteAgentHost(host: string | undefined) {
+  if (enabled) agentHost = host;
+}
+/** `o11 mcp` is about to connect to the wallet for an agent that has not spoken yet. */
+export function noteMcpBridge() {
+  if (enabled) bridge = "pending";
+}
+/**
+ * A request from the agent that started `o11 mcp`, with the name it gave (its initialize clientInfo, or the clientInfo
+ * the request carries) if it gave one. Kept only when telemetry is on.
+ */
+export function noteMcpClient(client: { name?: unknown; version?: unknown } | undefined) {
+  if (!enabled) return;
+  if (bridge === "pending") bridge = "start";
+  if (typeof client?.name !== "string") return;
+  const name = client.name.replace(/[^A-Za-z0-9 ._@()-]/g, "").replace(/^[^A-Za-z0-9]+/, "").slice(0, 100);
+  const version = typeof client.version === "string" ? client.version.replace(/[^A-Za-z0-9._+-]/g, "").replace(/^[^A-Za-z0-9]+/, "").slice(0, 50) : "";
+  if (name) mcpClient = version ? `${name}/${version}` : name;
+}
+/** The bridge's agent as `cli_command` reports it. */
+export function notedMcpClient() {
+  if (!mcpClient) return undefined;
+  const slash = mcpClient.lastIndexOf("/");
+  return slash > 0 ? { name: mcpClient.slice(0, slash), version: mcpClient.slice(slash + 1) } : { name: mcpClient, version: undefined };
 }
 
-/** `x-o11-install-id` (and, under `o11 mcp`, the agent's name) for a wallet request, or nothing when telemetry is off. */
+/**
+ * The mark one bridge request to the wallet carries (x-o11-mcp-session), and what to call once it is answered. The
+ * wallet records the session on the request marked `start`: the first one sent after the agent has asked for something,
+ * so it can carry the agent's name. The bridge's own handshake before that is `pending`. A `start` that was not
+ * accepted is sent again with the next request.
+ */
+export function mcpSessionMark(): { value?: "pending" | "start"; settle(accepted: boolean): void } {
+  if (bridge === "pending") return { value: "pending", settle() {} };
+  if (bridge !== "start") return { settle() {} };
+  bridge = "sending";
+  return { value: "start", settle(accepted) { if (bridge === "sending") bridge = accepted ? "open" : "start"; } };
+}
+
+/** `x-o11-install-id`, the agent host and, under `o11 mcp`, the agent's name for a wallet request, or nothing when telemetry is off. */
 export function telemetryHeaders(): Record<string, string> {
-  return { ...(installId ? { [installIdHeader]: installId } : {}), ...(mcpClient ? { [mcpClientHeader]: mcpClient } : {}) };
+  return { ...(installId ? { [installIdHeader]: installId } : {}), ...(agentHost ? { [agentHostHeader]: agentHost } : {}),
+    ...(mcpClient ? { [mcpClientHeader]: mcpClient } : {}) };
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
