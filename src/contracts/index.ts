@@ -3,7 +3,7 @@ import { supplierPriceReferenceSchema, type SupplierPriceReference } from "./sup
 /** One change the input pre-flight made to a request before it was sent (see input-preflight.ts). */
 export type InputAdjustment = {
   field: string;
-  action: "normalized" | "dropped" | "clamped" | "unwrapped" | "mapped" | "renamed";
+  action: "normalized" | "dropped" | "clamped" | "unwrapped" | "mapped" | "renamed" | "defaulted";
   reason: string;
 };
 

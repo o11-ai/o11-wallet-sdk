@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.81
+
+**Changed**
+- Call receipts read a supplier's "nothing found" answer as an empty result, so hit checks count it as a miss.
+- Input adjustments can report `defaulted` when o11 fills in a value the supplier requires.
+
 ## 0.1.80
 
 **Changed**

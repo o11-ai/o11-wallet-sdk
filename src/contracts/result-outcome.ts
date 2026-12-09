@@ -70,9 +70,15 @@ export function outputQuality(input: {
   upstreamStatus?: number | null;
   /** A trusted execution adapter rejected before dispatch to the underlying provider. */
   gatewayRejected?: boolean;
+  /** The settled call's stored outcome (`invocation.outcome`). */
+  outcome?: string | null;
 }): OutputQuality {
   if (!["succeeded", "failed"].includes(input.state)) return unknown();
   if (input.gatewayRejected) return unknown();
+  // A supplier's declared "looked, found nothing" settles as a succeeded call with outcome no_result: an empty answer,
+  // so a caller's hit check reads it as a miss rather than an unclassified hit.
+  if (input.state === "succeeded" && input.outcome === "no_result")
+    return { status: "empty", basis: "recorded_outcome", successfulItems: 0, failedItems: 0 };
   const recorded = resultOutcomeSchema.safeParse(input.resultOutcome);
   const stored = input.result !== null && typeof input.result === "object" && !Array.isArray(input.result)
     && (Reflect.get(input.result, "delivery") === "stored" || Reflect.get(input.result, "metadataIncomplete") === true);
