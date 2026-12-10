@@ -68,6 +68,13 @@ export const kitWorkflowSchema = z.looseObject({
   summary: z.string().max(300).default(""),
 });
 
+/** Where a kit sits in the store. One per kit; the store groups kits by it. */
+export const KIT_CATEGORIES = ["sales", "marketing", "video", "research", "engineering", "operations", "finance", "productivity"] as const;
+export type KitCategory = (typeof KIT_CATEGORIES)[number];
+
+/** A kit visual's file type: PNG, JPEG or WebP. */
+export const KIT_IMAGE_PATH = /\.(png|jpe?g|webp)$/i;
+
 export const kitManifestSchema = z.looseObject({
   kit: z.literal(KIT_STANDARD_VERSION),
   name: z.string().regex(KIT_NAME, "Use 1-64 lowercase letters, digits and single hyphens."),
@@ -75,6 +82,13 @@ export const kitManifestSchema = z.looseObject({
   summary: z.string().min(1).max(300),
   release: z.string().regex(SEMVER, "Use a release number such as 1.0.0."),
   license: z.string().min(1).max(60),
+  category: z.enum(KIT_CATEGORIES).optional(),
+  /**
+   * One to six images that show what the kit does (artwork, not screenshots), shown on its store card and page.
+   * Kits have no icon of their own: the store shows the maker's logo. An old `icon` key is kept and ignored.
+   */
+  visuals: z.array(z.string().regex(KIT_PATH, "Use a path in the kit, such as visuals/1.webp.").regex(KIT_IMAGE_PATH, "Use PNG, JPEG or WebP visuals."))
+    .max(6, "Show at most six visuals.").optional(),
   /** The skill an agent starts with. Defaults to the first workflow's skill, then the only skill. */
   entry: z.string().regex(KIT_NAME).optional(),
   workflows: z.array(kitWorkflowSchema).max(20).default([]),
@@ -93,7 +107,7 @@ export type KitIssueLevel = "error" | "warning";
 export type KitIssueCode =
   | "manifest_missing" | "manifest_invalid" | "path_invalid" | "too_many_files" | "file_too_large" | "kit_too_large"
   | "binary_file" | "hidden_text" | "skill_invalid" | "skill_long" | "skill_permissions" | "workflow_skill_missing" | "entry_missing"
-  | "host_undeclared" | "has_scripts" | "no_skills" | "binary_type" | "binaries_too_large";
+  | "host_undeclared" | "has_scripts" | "no_skills" | "binary_type" | "binaries_too_large" | "visual_missing" | "no_visuals";
 /** One finding of the checks. Errors block a submission; warnings go to the reviewer. */
 export type KitIssue = { level: KitIssueLevel; code: KitIssueCode; path: string | null; message: string };
 export type KitCheckResult = { manifest: KitManifest | null; issues: KitIssue[]; digest: string | null };

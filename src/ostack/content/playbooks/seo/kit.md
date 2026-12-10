@@ -1,10 +1,13 @@
 ---
 kit: 1
 name: seo
-title: SEO / GEO
+title: SEO & GEO
 summary: Audit the site, keep publishing and refreshing posts that win search and AI answers, and track what moves.
-release: 0.13.5
+release: 0.13.6
 license: MIT
+category: marketing
+visuals:
+  - visuals/1.webp
 uses:
   effects: [read, write, spend, publish]
 workflows:

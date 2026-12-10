@@ -32,11 +32,11 @@ const commands = {
   inspect: ['TOOL_ID [--detailed]', 'Get inputs and a call example'],
   quote: [executionInput, 'Estimate a call price'],
   providers: ['CAPABILITY | --query "WORDS" [--sort tool|price|hit_rate|speed]', 'Compare the provider tools for one job'],
-  call: [`${executionInput} [--hit RULE] [-o NEW_FILE [--overwrite]]`, 'Run a tool'],
+  call: [`${executionInput} [--hit RULE] [-o NEW_FILE [--overwrite]] [--receipt FILE]`, 'Run a tool'],
   first: ['--step TOOL_ID --input JSON [--hit RULE] [--step ...] | --steps FILE|JSON|-', 'Run your ordered list of tools and stop at the first hit'],
   batch: ['TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN] [--run-max USD]', 'Run a tool once per row of a list'],
   invoke: ['--input FILE|- | JSON', 'Submit a full request with your own key and spending cap'],
-  status: ['ID [--wait [SECONDS]] [--hit RULE] [-o NEW_FILE [--overwrite]]', 'Show a call: inputs, state and output'],
+  status: ['ID [--wait [SECONDS]] [--hit RULE] [-o NEW_FILE [--overwrite]] [--receipt FILE]', 'Show a call: inputs, state and output'],
   // Hidden alias for one release: receipts from 0.1.35 to 0.1.37 print o11 wait.
   wait: ['ID [--timeout MS] [-o NEW_FILE [--overwrite]]', 'No longer needed: call returns the result'],
   cancel: ['ID', 'Request cancellation'],
@@ -158,6 +158,10 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     on every call that shares it.
   -o NEW_FILE saves the result and prints a short receipt. Add --detailed for the full receipt.
   -o refuses an existing file before submitting; --overwrite replaces it once the result is saved.
+  --receipt FILE  Also save the printed receipt (id, shortId, state, billedMicros, nextCommand) to FILE, replacing it,
+    whatever the outcome: a scheduler reads the charge and ID there while -o holds only the result. A call still
+    running when the wait ends exits 2 with wait.outcome timed_out; its nextCommand (o11 status ID --wait, same files)
+    finishes it without paying again.
   Results over 16 KB are saved to a new o11-result-ID.json file, including with --detailed. The receipt shows a preview.
   If a call is stopped before it answers, do not call again: o11 history --since 10m finds it, then o11 status ID --wait.
   Example: o11 call crustdata.companies.identify --input '{"domains":["stripe.com"]}'`,
@@ -195,7 +199,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   --wait [SECONDS]  Wait for a running call to finish (default 600).
   --hit RULE  Judge the call with your rule, as on call: the receipt carries hit and hitValue, and the exit code is
     0 for a hit, 3 for a call that succeeded and missed, 2 while it has not settled or when it failed.
-  --detailed with -o, --overwrite to replace an existing -o file
+  --detailed with -o, --overwrite to replace an existing -o file, --receipt FILE to save the printed receipt
   Results over 16 KB are saved to a file, including with --detailed.`,
   wait: '  call returns the result, so wait is no longer needed and leaves in the next release.\n  It runs status ID --wait. --timeout MS defaults to 600000.',
   history: `  Lists running and finished calls, newest first. Pass a row's shortId or id to status.

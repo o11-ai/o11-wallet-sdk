@@ -58,6 +58,14 @@ const flag = (args: KitArgs, name: string) => {
   return value;
 };
 
+/** `--for team|me`: who an add or remove is for (create maps me to a personal kit). Left out: the wallet decides. */
+const forScope = (args: KitArgs): { scope?: 'team' | 'me' } => {
+  const value = args.flags.get('for');
+  if (value === undefined) return {};
+  if (value !== 'team' && value !== 'me') throw new OstackError('invalid_argument', '--for takes team or me.');
+  return { scope: value };
+};
+
 /** A draft path this CLI writes under a folder: the Kit Standard's rule, which allows no `..`, leading `/`, `\` or dot-names. */
 export const isSafeKitPath = (path: string) => KIT_PATH.test(path);
 
@@ -220,8 +228,8 @@ async function pushFolder(args: KitArgs, wallet: Requester) {
  */
 const COMMANDS: { [N in KitActionName]: Command } = {
   list: { usage: 'list', kit: false, run: (_args, wallet) => act(wallet, 'list') },
-  add: { usage: 'add <kit name or link>', kit: true, run: (args, wallet) => act(wallet, 'add', { kit: kitArg(args) }) },
-  remove: { usage: 'remove <kit>', kit: true, run: (args, wallet) => act(wallet, 'remove', { kit: kitArg(args) }) },
+  add: { usage: 'add <kit name or link> [--for team|me]', kit: true, run: (args, wallet) => act(wallet, 'add', { kit: kitArg(args), ...forScope(args) }) },
+  remove: { usage: 'remove <kit> [--for team|me]', kit: true, run: (args, wallet) => act(wallet, 'remove', { kit: kitArg(args), ...forScope(args) }) },
   policy: {
     usage: 'policy <kit> --policy auto|ask|pinned [--release <release>]',
     kit: true,
@@ -244,7 +252,14 @@ const COMMANDS: { [N in KitActionName]: Command } = {
       });
     },
   },
-  create: { usage: 'create <kit name> --title <title>', kit: true, run: (args, wallet) => act(wallet, 'create', { slug: kitArg(args), title: flag(args, 'title') }) },
+  create: {
+    usage: 'create <kit name> --title <title> [--for me|team]',
+    kit: true,
+    run: (args, wallet) => {
+      const scope = forScope(args).scope;
+      return act(wallet, 'create', { slug: kitArg(args), title: flag(args, 'title'), ...(scope ? { visibility: scope === 'me' ? 'personal' : 'team' } : {}) });
+    },
+  },
   draft: {
     usage: 'draft <kit> [--dir <folder>] [--force]',
     kit: true,
@@ -270,6 +285,8 @@ const COMMANDS: { [N in KitActionName]: Command } = {
   },
   push: { usage: 'push <kit> --dir <folder>', kit: true, run: pushFolder },
   try: { usage: 'try <kit>', kit: true, run: (args, wallet) => act(wallet, 'try', { kit: kitArg(args) }) },
+  release: { usage: 'release <kit>', kit: true, run: (args, wallet) => act(wallet, 'release', { kit: kitArg(args) }) },
+  share: { usage: 'share <kit>', kit: true, run: (args, wallet) => act(wallet, 'share', { kit: kitArg(args) }) },
   submit: { usage: 'submit <kit>', kit: true, run: (args, wallet) => act(wallet, 'submit', { kit: kitArg(args) }) },
   withdraw: { usage: 'withdraw <kit>', kit: true, run: (args, wallet) => act(wallet, 'withdraw', { kit: kitArg(args) }) },
 };

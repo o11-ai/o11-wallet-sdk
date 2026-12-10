@@ -3,8 +3,11 @@ kit: 1
 name: gtm
 title: Outbound
 summary: Find and qualify leads, send personal first messages, answer replies, follow up and book meetings.
-release: 0.13.5
+release: 0.13.6
 license: MIT
+category: sales
+visuals:
+  - visuals/1.webp
 uses:
   effects: [read, write, send, spend]
 workflows:

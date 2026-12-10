@@ -1,10 +1,20 @@
 import { z } from "zod";
-import type { KitFile, KitIssue, KitManifest, KitSettingValue, KitUses } from "./kit-standard.js";
+import type { KitCategory, KitFile, KitIssue, KitManifest, KitSettingValue, KitUses } from "./kit-standard.js";
 import { kitObjectHashSchema } from "./kit-objects.js";
 
 /** How a workspace takes a kit's new releases: right away (the default), after someone accepts, or never. */
 export const KIT_UPDATE_POLICIES = ["auto", "ask", "pinned"] as const;
 export type KitUpdatePolicy = (typeof KIT_UPDATE_POLICIES)[number];
+
+/**
+ * Who a kit is for: only the person who made it, everyone in its workspace, or everyone (public, after o11's review).
+ * A kit only moves up: personal to team (share), then to public (submit).
+ */
+export const KIT_VISIBILITIES = ["personal", "team", "public"] as const;
+export type KitVisibility = (typeof KIT_VISIBILITIES)[number];
+/** Who an added kit is added for: the whole workspace, or just the person who added it. */
+export const KIT_INSTALL_SCOPES = ["team", "me"] as const;
+export type KitInstallScope = (typeof KIT_INSTALL_SCOPES)[number];
 
 export const KIT_VERSION_STATUSES = ["draft", "in_review", "rejected", "published", "retired"] as const;
 export type KitVersionStatus = (typeof KIT_VERSION_STATUSES)[number];
@@ -26,6 +36,14 @@ export type KitListing = {
   uses: KitUses;
   hasSettings: boolean;
   publishedAt: string;
+  visibility: KitVisibility;
+  /** The first visual's link, the store card's picture: the public file for a public kit, else a signed link (an hour). */
+  cover: string | null;
+  category: KitCategory | null;
+  /** o11 picked it for the top of the store. */
+  featured: boolean;
+  /** Workspaces and people that added it. */
+  installs: number;
 };
 
 /** One file of a published release, without its content, for a tree. Binary files carry their type. */
@@ -37,6 +55,8 @@ export type KitDetail = KitListing & {
   files: KitTreeEntry[];
   settings: KitManifest["settings"];
   releases: { release: string; publishedAt: string }[];
+  /** Every visual's link, in kit.md's order. */
+  visuals: string[];
 };
 
 /**
@@ -46,6 +66,8 @@ export type KitDetail = KitListing & {
  */
 export type KitInstallView = {
   kitSlug: string;
+  /** Added for the whole workspace, or just for this person. When both exist, the person's own wins. */
+  scope: KitInstallScope;
   policy: KitUpdatePolicy;
   release: string;
   liveRelease: string | null;
@@ -61,7 +83,7 @@ export type SellerKitView = {
   id: string;
   slug: string;
   title: string;
-  visibility: "private" | "public";
+  visibility: KitVisibility;
   status: "active" | "retired";
   liveRelease: string | null;
   draft: { id: string; status: KitVersionStatus; release: string | null; issues: KitIssue[]; reviewNote: string | null; updatedAt: string } | null;
@@ -145,7 +167,7 @@ export const sellerProfileInput = z.object({
   listingId: z.string().min(1).max(120).nullish(),
   about: z.string().trim().max(280).nullish().transform((value) => value || null),
 });
-export const kitCreateInput = z.object({ slug: kitSlugInput, title: kitLineInput(60) });
+export const kitCreateInput = z.object({ slug: kitSlugInput, title: kitLineInput(60), visibility: z.enum(["personal", "team"]).default("personal") });
 export const kitDraftFilesInput = z.object({ kitId: z.uuid(), files: z.array(kitFileInput).max(300), stamp: kitDraftStampInput });
 
 /** Co-marketing call sellers can book when they publish. */

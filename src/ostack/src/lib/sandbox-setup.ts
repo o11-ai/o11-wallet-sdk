@@ -79,14 +79,11 @@ export function scheduleScript(agent: AiLoginAgent | "{agent}" = "claude"): stri
 const byAgent = (build: (agent: AiLoginAgent) => string) => ["case '{agent}' in",
   ...(["claude", "codex"] as const).map(agent => `${agent})\n${build(agent)}\n;;`), `*) echo '{"state":"failed","detail":"Use claude or codex"}' ;;`, "esac"].join("\n");
 
-/** Has the agent use the login o11 keeps, through o11's AI proxy with the sandbox's stand-in key. Never --approve, so the sandbox never makes a login of its own. */
-const useLogin = () => ["set -eu", PATHS, "o11 sandbox login {sandbox} --login {agent}"].join("\n");
-
 /** Starts the agent the way a scheduled run does (cron's command, efforts and Codex env file) with OSTACK_PROMPT. */
-export const runCheckScript = () => ["set -eu", PATHS, `cd ${SANDBOX_WORKSPACE}`, byAgent(agent => agent === "claude"
+export const runCheckScript = () => ["set -eu", PATHS, `cd ${SANDBOX_WORKSPACE}`, AGENT_ENV, byAgent(agent => agent === "claude"
   ? headlessAgent(agent, agent, SANDBOX_WORKSPACE, '"$OSTACK_PROMPT"', "max")
   // xhigh: the effort every recent Codex model accepts (codex-effort.ts), where a scheduled run picks per model.
-  : `${AGENT_ENV}\n${headlessAgent(agent, agent, SANDBOX_WORKSPACE, '"$OSTACK_PROMPT"', "xhigh")}`)].join("\n");
+  : headlessAgent(agent, agent, SANDBOX_WORKSPACE, '"$OSTACK_PROMPT"', "xhigh"))].join("\n");
 
 /** Opens OSTACK_URL in the sandbox's Chrome, only when it is an https address. */
 export const openSiteScript = () => [PATHS, browserSetupScript(),
@@ -97,13 +94,19 @@ const LOGS = '{ "action": "logs", "id": "{sandbox}", "params": { "commandId": "<
 
 /**
  * With `agent` (the CLI's --agent), the login steps carry only that agent's script and {agent} is filled in; without it
- * (MCP), one script serves both and the agent fills {agent}.
+ * (MCP), one script serves both and the agent fills {agent}. The agent's login is made on the person's computer first
+ * (`o11 login {agent}`), kept by o11 and written onto the sandbox when it is created, so it comes up signed in.
+ * start_login, finish_login and save_login are only for a caller with no shell, and only when the person agrees.
  */
 export function sandboxSetupSteps(origin: string, agent?: AiLoginAgent) {
   const login = (build: (agent: AiLoginAgent) => string) => (agent ? build(agent) : byAgent(build));
   const steps: SandboxSetupStep[] = [
+    { step: "check_login", request: { action: "ai-login-status", params: { provider: "{agent}" } },
+      then: "{agent} is the agent that runs the schedules: claude, or codex when the person uses Codex. If data.connected is true and data.needsSignIn is false, go to get_sandbox: o11 already keeps their login. Otherwise go to wait_for_login." },
+    { step: "wait_for_login", request: { action: "ai-login-status", params: { provider: "{agent}" } },
+      then: "The login is made on the person's computer, never in the sandbox. With a shell, run o11 login {agent} on this computer and wait for it to finish (o11 login {agent} --wait): the person clicks Authorize once for Claude, or enters a short code for Codex. Without one, send the person: Run o11 login {agent} in a terminal where you have o11, then tell me when it's done. Then send this request until data.connected is true and data.needsSignIn is false, and go to get_sandbox. If they can't run it, and only if they agree, the sandbox can sign in on its own instead: after install_ostack, run start_login, finish_login and save_login." },
     { step: "get_sandbox", request: { action: "get-or-create", provider: "e2b", params: { name: SANDBOX_NAME, template: "ostack", ttl: 86_400, keepRunning: true } },
-      then: "Keep sandbox.id as {sandbox}. It stays on, renewed from the person's o11 credits. A new sandbox comes with o11, Claude Code, Codex, Node, Chrome and cron installed; a desktop gives the person a screen for site sign-ins." },
+      then: "Keep sandbox.id as {sandbox}. It stays on, renewed from the person's o11 credits. A new sandbox comes with o11, Claude Code, Codex, Node, Chrome and cron installed, and {agent} signed in with the login o11 keeps; a desktop gives the person a screen for site sign-ins." },
     { step: "install_o11", request: exec(installO11Script(origin)),
       then: "Usually instant: it skips what is already installed. Keep the value after home= (the path alone) as {home}. If it fails or prints no home= line, run it once more; it needs to reach the o11 wallet." },
     { step: "lock_o11_key", request: exec(lockO11KeyScript()),
@@ -112,21 +115,19 @@ export function sandboxSetupSteps(origin: string, agent?: AiLoginAgent) {
       then: "o11 writes the sandbox's own key into that file and never returns it. If it fails, run it once more. Then run sign_in_o11 either way: it removes the key file and releases the lock. If this step still failed, start again at lock_o11_key." },
     { step: "sign_in_o11", request: exec(signInO11Script(origin)), then: "Prints signed-in. If it says o11 is not installed, run install_o11 again." },
     { step: "install_ostack", request: exec(installOstackScript()),
-      then: "Ends with o11 ostack doctor. Finish the ostack-setup interview here with the person; the sandbox reads the answers from o11. Before check_login, read { \"action\": \"agents-status\", \"id\": \"{sandbox}\", \"params\": {} } (o11 sandbox agents-status {sandbox} with the CLI) every minute until data.agents.status is ready. After 10 minutes, tell the person Ostack can't run on its own yet." },
-    { step: "check_login", request: { action: "ai-login-status", params: { provider: "{agent}" } },
-      then: "{agent} is the agent that runs the schedules: claude, or codex when the person uses Codex. If data.connected is true and data.needsSignIn is false, go to use_login: the person already has a login o11 keeps." },
+      then: "Ends with o11 ostack doctor. Finish the ostack-setup interview here with the person; the sandbox reads the answers from o11. Then read { \"action\": \"agents-status\", \"id\": \"{sandbox}\", \"params\": {} } (o11 sandbox agents-status {sandbox} with the CLI) every minute until data.agents.status is ready. If the sandbox already existed (get_sandbox's data.created is false), or {agent} does not show login added there, run deliver_login. After 10 minutes, tell the person Ostack can't run on its own yet." },
     { step: "start_login", request: exec(login(aiLoginStartScript)),
-      then: "Send the person its tell_person line as written and wait for them. If it prints state done, go to save_login. If it fails, run it once more." },
+      then: "Only when wait_for_login says the sandbox signs in on its own. Send the person its tell_person line as written and wait for them. If it prints state done, go to save_login. If it fails, run it once more." },
     { step: "finish_login", request: exec(login(aiLoginFinishScript), agent === "codex" ? undefined : { OSTACK_LOGIN_CODE: "{code}" }),
       then: "Claude: fill {code} with the code the person sent. Codex: run it after the person says they entered the code, without env. Done on state done. On waiting, run it again; it never types the code twice. On expired or failed, run start_login again for a new link." },
     { step: "save_login", request: { action: "ai-login-save", params: { provider: "{agent}", fromSandbox: "{sandbox}" } },
-      then: "o11 keeps the login, renews it and deletes it from the sandbox. Every sandbox of theirs uses it from now on." },
-    { step: "use_login", request: exec(useLogin()),
-      then: "Run it once: each run makes a new key and cuts off runs in progress. Done when the {agent} result has source o11-proxy. Otherwise run check_login and the steps after it again; after two failures, stop and tell the person Ostack can't run on its own yet. Later, run it only when check_login is done and the sandbox status says the agent login needs signing in." },
+      then: "o11 keeps the login, renews it and deletes the sandbox's copy. Then run deliver_login." },
+    { step: "deliver_login", request: { action: "ai-login-deliver", id: "{sandbox}", params: { provider: "{agent}" } },
+      then: "o11 writes the login it keeps onto the sandbox again. Run it after save_login, or when the sandbox status says the agent login needs signing in and check_login shows it connected. Done when data.agents has {agent} with status added. On missing or needs-sign-in, run wait_for_login, then this again; after two failures, stop and tell the person Ostack can't run on its own yet." },
     { step: "run_check", request: exec(runCheckScript(), { OSTACK_PROMPT: "{prompt}" }),
       then: "For the ostack-setup checks on go: fill {prompt} with the check and it runs {agent} in ~/ostack the way a scheduled run does. Its output is the check's answer. Skip it otherwise." },
     { step: "turn_on_schedules", request: exec(scheduleScript("{agent}")),
-      then: "Only after use_login is done and the person's schedules are saved (kit_write schedule, or o11 ostack schedule set with the CLI) with a timezone (kit_read settings or o11 ostack settings show; save one with kit_write settings or o11 ostack settings set timezone if it is missing). Run again after schedules change, or wait: cron reinstalls them every 15 minutes." },
+      then: "Only after {agent} is signed in (install_ostack's agents-status, or deliver_login) and the person's schedules are saved (kit_write schedule, or o11 ostack schedule set with the CLI) with a timezone (kit_read settings or o11 ostack settings show; save one with kit_write settings or o11 ostack settings set timezone if it is missing). Run again after schedules change, or wait: cron reinstalls them every 15 minutes." },
   ];
   if (agent) for (const step of steps) step.request = JSON.parse(JSON.stringify(step.request).replaceAll("{agent}", agent)) as SandboxSetupRequest;
   return {
@@ -141,8 +142,8 @@ export function sandboxSetupSteps(origin: string, agent?: AiLoginAgent) {
       { request: { action: "info", id: SANDBOX_NAME, params: {} },
         then: "Never creates a sandbox. If it is not found or deleted, the person has none: skip the rest. Otherwise keep sandbox.id as {sandbox}; if it is stopped, run get_sandbox first to resume it." },
       { request: exec(sandboxStatusScript()),
-        then: "setup.pending_questions lists question ids: read their text with kit_read setup (o11 ostack setup status with the CLI). Ask the person everything in ask_person and those questions in one short message, after answering what you can yourself. Save the answers on your side (kit_write, or the CLI); the sandbox reads them from o11 on its next run. Never ask the person to type on the sandbox. If agent_login.needs_sign_in is true, the agent login needs signing in: run check_login and the steps after it. If doctor.failing has the login check, run lock_o11_key, issue_o11_key and sign_in_o11. If doctor or setup is null or doctor.failing has another check, run install_ostack again and read this again. If cron_running is false, run install_o11 again. If schedules_installed is false and schedules are saved, run turn_on_schedules." },
+        then: "setup.pending_questions lists question ids: read their text with kit_read setup (o11 ostack setup status with the CLI). Ask the person everything in ask_person and those questions in one short message, after answering what you can yourself. Save the answers on your side (kit_write, or the CLI); the sandbox reads them from o11 on its next run. Never ask the person to type on the sandbox. If agent_login.needs_sign_in is not false, the agent login needs writing on again: run check_login (and wait_for_login if it is not connected), then deliver_login. If doctor.failing has the login check, run lock_o11_key, issue_o11_key and sign_in_o11. If doctor or setup is null or doctor.failing has another check, run install_ostack again and read this again. If cron_running is false, run install_o11 again. If schedules_installed is false and schedules are saved, run turn_on_schedules." },
     ],
-    next: `Run the steps in order with the o11 sandbox tool, filling in the {placeholders}. A failed step can run again, but use_login only as its then says. If exec answers status running, poll command-status (${STATUS}) until it has an exitCode, then read logs (${LOGS}) for the output. Tell the person only what a step's then says to ask them.`,
+    next: `Run the steps in order with the o11 sandbox tool, filling in the {placeholders}. Skip start_login, finish_login and save_login unless wait_for_login sends you there. A failed step can run again. If exec answers status running, poll command-status (${STATUS}) until it has an exitCode, then read logs (${LOGS}) for the output. Tell the person only what a step's then says to ask them.`,
   };
 }

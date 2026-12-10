@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { cutText, reviewTextLimits } from './contracts/listings.js';
 import { publicOperationSchemas } from './contracts/public-api.js';
 import type { ToolClient } from './client.js';
 import { ToolClientError } from './client-errors.js';
@@ -14,13 +15,14 @@ const flags: Record<string, 'stars' | 'useCase' | 'review' | 'searchId'> = { '--
  * Reviews from the command line, one per tool used (not per call): `TOOL achieved|missed --stars N --use-case TEXT`
  * groups, or `--input FILE|-` with `{ reviews, flags }` or a list of reviews. Checked against the wallet's contract
  * here, so a bad review fails before anything is sent. A purchase is reviewed with `--input` and its purchaseId.
+ * Text past what the wallet keeps (`reviewTextLimits`) is cut at a word before sending, so any wallet version takes it.
  */
 export async function reviewArguments(args: readonly string[], stdin: () => Promise<string>, runId?: string): Promise<Batch> {
   const run = runId ? { runId } : {};
   if (args[0] === '--input') {
     if (args.length !== 2) throw new Error(reviewUsage);
     const parsed: unknown = JSON.parse(args[1] === '-' ? await stdin() : await readFile(args[1]!, 'utf8'));
-    return publicOperationSchemas.rate_results.parse(Array.isArray(parsed) ? { reviews: parsed, ...run } : { ...run, ...parsed as object });
+    return shortened(publicOperationSchemas.rate_results.parse(Array.isArray(parsed) ? { reviews: parsed, ...run } : { ...run, ...parsed as object }));
   }
   const reviews: Review[] = [];
   for (let index = 0; index < args.length;) {
@@ -37,7 +39,16 @@ export async function reviewArguments(args: readonly string[], stdin: () => Prom
       ...(fields.review ? { review: fields.review } : {}), ...(fields.searchId ? { searchId: fields.searchId } : {}) });
   }
   if (!reviews.length) throw new Error(reviewUsage);
-  return publicOperationSchemas.rate_results.parse({ reviews, ...run });
+  return shortened(publicOperationSchemas.rate_results.parse({ reviews, ...run }));
+}
+
+/** Each review's use case and text cut to what the wallet keeps: wallets before 2026-12 refuse longer text outright. */
+function shortened(batch: Batch): Batch {
+  const cut = <T extends { useCase?: string; review?: string }>(item: T): T => ({ ...item,
+    ...(item.useCase ? { useCase: cutText(item.useCase, reviewTextLimits.useCase) } : {}),
+    ...(item.review ? { review: cutText(item.review, reviewTextLimits.review) } : {}) });
+  return { ...batch, ...(batch.reviews ? { reviews: batch.reviews.map(cut) } : {}), ...(batch.ratings ? { ratings: batch.ratings.map(cut) } : {}),
+    ...(batch.purchases ? { purchases: batch.purchases.map(cut) } : {}) };
 }
 
 /** Sends the reviews in one rate_results request. A wallet from before reviews answers 400; that becomes the next step. */

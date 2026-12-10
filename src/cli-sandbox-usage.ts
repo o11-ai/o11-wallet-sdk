@@ -50,7 +50,8 @@ export const sandboxUsage = `o11 sandbox <command> [NAME|ID] [options]
   ssh-config NAME [--install]     Print an ~/.ssh/config entry (o11-NAME) for scp, rsync, sftp,
                                   VS Code and Cursor Remote-SSH. --install adds it, --uninstall removes it
   ssh-key NAME --rotate           Replace this computer's key for the sandbox. Private keys stay here
-  login NAME [--login o11,claude,codex,cursor,gemini,opencode,copilot,amp,goose] [--approve] [--renew] [--code CODE]   Sign the sandbox in to o11 and your coding agents
+  login NAME [--login o11,claude,codex,cursor,gemini,opencode,copilot,amp,goose] [--approve] [--renew] [--code CODE]   Write your saved Claude and Codex logins onto the sandbox again,
+                                  and sign it in to o11 and other coding agents
   o11-key NAME --path PATH        Write an o11 key for this sandbox alone to PATH (ending in /.o11-login/o11-key) for its own o11
   ai-login-status|ai-login-save|ai-login-delete --provider claude|codex [--from-sandbox NAME]   The Claude or ChatGPT login o11 keeps for you (o11 login claude|codex).
                                   --from-sandbox saves one made on your own sandbox (ostack sandbox-setup) and deletes it there
@@ -133,16 +134,19 @@ export const sandboxUsage = `o11 sandbox <command> [NAME|ID] [options]
   user-files-write NAME --username USER --path PATH --content TEXT   Vercel: files as another user
 
 Claude Code and Codex install by default. Use --agents none to opt out.
-o11 doesn't store model keys. Sign-ins go from this computer straight into the sandbox:
-  create with no --login signs a new sandbox in to o11 and the agent running the command (--login none opts out).
-  create --login claude,codex (or login NAME --login claude,codex) names the agents (also cursor, gemini, opencode, copilot, amp, goose).
+To have them signed in, run o11 login claude and o11 login codex on this computer before create (--status shows
+whether one is saved). Claude takes one Authorize click, Codex a short code. o11 keeps that login, apart from this
+computer's own, and writes it onto every sandbox you create, so nobody signs in inside the sandbox.
+  create --agents claude,codex or --login claude,codex with no saved login stops before anything is created or charged.
+  login NAME writes your saved logins onto a running sandbox again. o11 logout claude|codex deletes one and removes it
+  from your running sandboxes.
   --login o11 installs o11 in the sandbox and signs it in with a key o11 issues for that sandbox alone.
   It runs tools on your card, and o11 revokes it when you sign the sandbox in again or delete it.
-  --claude-key-file FILE or --codex-key-file FILE (on create, login or agent exec) copies an API key.
-  Claude copies a "claude setup-token" token (--claude-token-file FILE or CLAUDE_CODE_OAUTH_TOKEN) or ANTHROPIC_API_KEY.
-  Live Claude and ChatGPT sign-ins are never copied. login NAME --approve has the sandbox sign in on its own:
-  it returns a link (and for Codex a code) for you to approve once; finish Claude with --code CODE. --renew replaces a sign-in that stopped working.
-Anyone with shell access to the sandbox can read a key or login copied into it.
+  --login cursor,gemini,opencode,copilot,amp,goose signs in other agents from this computer.
+  --claude-key-file FILE or --codex-key-file FILE (on create, login or agent exec) copies an API key instead.
+  Only when o11 login can't run (no shell): login NAME --approve has the sandbox sign in on its own.
+  It returns a link (and for Codex a code) for you to approve once; finish Claude with --code CODE. --renew replaces a sign-in that stopped working.
+Anyone with shell access to the sandbox can read a login or key written onto it.
 Compute is billed to the connected provider account, or to your wallet where o11 funds it.
 
 Unknown --kebab-case flags go to the provider as camelCase parameters.

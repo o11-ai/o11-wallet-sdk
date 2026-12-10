@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { aiAccessResultSchema, aiLoginProviderSchema, aiLoginStatusSchema } from './contracts/sandboxes.js';
+import { aiLoginDeliverResultSchema, aiLoginProviderSchema, aiLoginStatusSchema } from './contracts/sandboxes.js';
 import type { LoginAgent } from './sandbox-login-agent.js';
 import type { SandboxClient } from './sandbox-login-transfer.js';
 
 /**
- * Coding agents signed in through o11's AI proxy. `o11 login claude|codex` stores a refreshable login with o11, and
- * only o11 refreshes it. A sandbox gets a stand-in key (`o11ai_…`) for the proxy, reissued on each start or resume,
- * never the login itself. Each agent's `proxy` (sandbox-login-<agent>.ts) turns the access into its own settings.
+ * Claude Code and Codex logins o11 keeps for a person. `o11 login claude|codex` saves one on the person's computer;
+ * o11 writes it onto each sandbox they create (and again with `o11 sandbox login NAME`, ai-login-deliver). Secrets go
+ * in on ai-login-save only and never come back out. Older sandboxes went through o11's AI proxy with a stand-in key;
+ * the agents' install scripts still take those settings out when a login is placed (ProxyAccess, proxyFingerprint).
  */
 export const proxyAgents = aiLoginProviderSchema.options;
 export type ProxyAgent = typeof proxyAgents[number];
@@ -21,28 +22,38 @@ export async function storedLoginStatus(client: SandboxClient, provider: ProxyAg
   return { connected: status.connected, ...(status.expiresAt ? { expiresAt: status.expiresAt } : {}), needsSignIn: status.needsSignIn };
 }
 
-/**
- * The proxy address and this sandbox's stand-in key. The key ends up in shell-sourced and JSON files, so only plain
- * characters are accepted.
- */
-export async function proxyAccess(client: SandboxClient, id: string, provider: ProxyAgent): Promise<ProxyAccess> {
-  const { baseUrl, placeholder } = aiAccessResultSchema.parse((await client.sandbox({ action: 'ai-access', id, params: { provider } })).data);
-  if (!/^https?:\/\/[^\s'"\\]+$/.test(baseUrl) || !/^o11ai_[A-Za-z0-9._-]{8,500}$/.test(placeholder)) throw new Error('o11 returned no proxy access for this sandbox');
-  return { baseUrl, placeholder };
-}
-
-/** Recorded in the sandbox's sign-in record, so a changed stand-in key can be found without reading the key back. */
+/** Recorded in an older sandbox's sign-in record for a proxy login. */
 export const proxyFingerprint = (access: ProxyAccess) => createHash('sha256').update(`${access.baseUrl}\n${access.placeholder}`).digest('hex').slice(0, 16);
 
-/** Agents with a working stored login (one status call for both), ignoring a server that doesn't know the action yet. */
-export async function connectedProxyAgents(client: SandboxClient): Promise<ProxyAgent[]> {
-  try {
-    const { logins } = z.object({ logins: z.array(aiLoginStatusSchema) }).parse((await client.sandbox({ action: 'ai-login-status', params: {} })).data);
-    return proxyAgents.filter(agent => logins.some(login => login.provider === agent && login.connected && !login.needsSignIn));
-  } catch { return []; }
+/**
+ * Before a paid create that asks for Claude Code or Codex: the refusal to show when o11 keeps no working login for one
+ * of them, or undefined when all are ready. One status call for both. When o11 can't answer (an older server), the
+ * create goes ahead and the server decides.
+ */
+export async function missingLoginRefusal(client: SandboxClient, agents: ProxyAgent[]): Promise<string | undefined> {
+  if (!agents.length) return undefined;
+  let logins: z.infer<typeof aiLoginStatusSchema>[];
+  try { ({ logins } = z.object({ logins: z.array(aiLoginStatusSchema) }).parse((await client.sandbox({ action: 'ai-login-status', params: {} })).data)); }
+  catch { return undefined; }
+  const missing = agents.filter(agent => !logins.some(login => login.provider === agent && login.connected));
+  const again = agents.filter(agent => !missing.includes(agent) && logins.some(login => login.provider === agent && login.needsSignIn));
+  if (!missing.length && !again.length) return undefined;
+  const run = [...missing.map(agent => `o11 login ${agent}`), ...again.map(agent => `o11 login ${agent} again`)].join(' and ');
+  return `Run ${run} on your computer first, then create the sandbox again. The sandbox will come up signed in.`;
 }
 
-/** The agents to sign in when none were named: the default ones plus each with a stored login. */
-export async function withStoredLoginAgents(client: SandboxClient, agents: LoginAgent[]) {
-  return [...new Set([...agents, ...await connectedProxyAgents(client)])];
+export type DeliveredLogin = { agent: ProxyAgent; status: string; expiresAt?: string; error?: string; hint?: string };
+const hints: Record<string, (agent: string, id: string) => string> = {
+  missing: (agent, id) => `Run o11 login ${agent} on your computer, then o11 sandbox login ${id}.`,
+  'needs-sign-in': (agent, id) => `Run o11 login ${agent} again on your computer, then o11 sandbox login ${id}.`,
+};
+
+/** Writes the logins o11 keeps (one agent, or every one) onto the sandbox now (ai-login-deliver). Never sees a token. */
+export async function deliverSandboxLogins(client: SandboxClient, id: string, agents: ProxyAgent[]): Promise<DeliveredLogin[]> {
+  const provider = agents.length === 1 ? agents[0] : undefined;
+  const reply = aiLoginDeliverResultSchema.parse((await client.sandbox({ action: 'ai-login-deliver', id, params: provider ? { provider } : {} })).data);
+  return reply.agents.filter(entry => agents.includes(entry.provider)).map(entry => ({ agent: entry.provider, status: entry.status,
+    ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
+    ...(entry.status === 'failed' ? { error: `o11 could not write the ${entry.provider} login onto the sandbox. Try o11 sandbox login ${id} again.` } : {}),
+    ...(hints[entry.status] ? { hint: hints[entry.status]!(entry.provider, id) } : {}) }));
 }

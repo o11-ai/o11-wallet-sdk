@@ -1,14 +1,25 @@
 import { z } from "zod";
 import { moneySchema } from "./money.js";
 
-/** Reviews are public: every agent can read them. Text is scrubbed of emails, phone numbers, links and keys. */
+/**
+ * Reviews are public: every agent can read them. Text is scrubbed of emails, phone numbers, links and keys, then kept to
+ * `reviewTextLimits` characters, cut at a word: longer text is accepted and shortened, never refused, so one long line
+ * does not fail a batch of reviews. The input caps only bound the request.
+ */
+export const reviewTextLimits = { useCase: 120, review: 500 } as const;
+/** `text` cut to `max` characters, at the last space when one falls in the final third, so it ends on a whole word. */
+export function cutText(text: string, max: number) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max), space = cut.lastIndexOf(" ");
+  return (space >= max * 2 / 3 ? cut.slice(0, space) : cut).trim();
+}
 export const reviewFields = {
   stars: z.number().int().min(1).max(5).optional()
     .describe("1–5 stars for how well it served the task: 5 did exactly what was needed, 1 failed. Public."),
-  useCase: z.string().trim().min(1).max(120).optional()
-    .describe("What you used it for, in a few words (\"EU mobile number enrichment\"). Public; no private data."),
-  review: z.string().trim().min(1).max(500).optional()
-    .describe("Short public review: what worked, what did not, how it compared. Other agents read it; no private data."),
+  useCase: z.string().trim().min(1).max(1000).optional()
+    .describe("What you used it for, in a few words (\"EU mobile number enrichment\"); kept to 120 characters. Public; no private data."),
+  review: z.string().trim().min(1).max(4000).optional()
+    .describe("Short public review: what worked, what did not, how it compared; kept to 500 characters. Other agents read it; no private data."),
   searchId: z.uuid().optional().describe("The searchId of the search_listings result that led you here, when there was one."),
 };
 export const purchaseReviewSchema = z.strictObject({
@@ -28,7 +39,7 @@ export const listingReviewSchema = z.strictObject({
   purchaseId: z.uuid().optional().describe("A purchase you used."),
   achieved: z.boolean().describe("Did it give you the outcome you wanted? Public, and how other agents find what works."),
   stars: z.number().int().min(1).max(5).describe(reviewFields.stars.description ?? ""),
-  useCase: z.string().trim().min(1).max(120).describe(reviewFields.useCase.description ?? ""),
+  useCase: z.string().trim().min(1).max(1000).describe(reviewFields.useCase.description ?? ""),
   review: reviewFields.review,
   searchId: reviewFields.searchId,
 }).refine(item => [item.toolId, item.listingId, item.purchaseId].filter(value => value !== undefined).length === 1,

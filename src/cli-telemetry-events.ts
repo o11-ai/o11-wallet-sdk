@@ -7,6 +7,7 @@ import { TokenNotRenewableError } from "./token-provider.js";
 import { EmailLoginError } from "./email-login.js";
 import { LoginFailedError, NotLoggedInError, type LoginFailureReason } from "./login-errors.js";
 import { loginFailureDetails, networkErrorCode } from "./login-failure-details.js";
+import { ciProviderFrom, isSet, type AgentHost } from "./agent-host.js";
 import { isReportCommand, reportCodeForClass, reportFailureProperties } from "./cli-report-telemetry.js";
 
 /**
@@ -61,29 +62,17 @@ export function flagNames(argv: string[]) {
   return [...names].sort().slice(0, 30);
 }
 
-const ciVariables: [string, string][] = [["GITHUB_ACTIONS", "github-actions"], ["GITLAB_CI", "gitlab"], ["CIRCLECI", "circleci"],
-  ["BUILDKITE", "buildkite"], ["JENKINS_URL", "jenkins"], ["TF_BUILD", "azure-pipelines"], ["CODEBUILD_BUILD_ID", "codebuild"],
-  ["BITBUCKET_BUILD_NUMBER", "bitbucket"], ["TRAVIS", "travis"], ["VERCEL", "vercel"], ["NETLIFY", "netlify"]];
-/** Coding agents that mark the shells they start. Only presence is read, never the value. */
-const agentVariables: [string, string][] = [["CLAUDECODE", "claude-code"], ["CLAUDE_CODE_ENTRYPOINT", "claude-code"],
-  ["CODEX_SANDBOX", "codex"], ["CODEX_SANDBOX_NETWORK_DISABLED", "codex"], ["CODEX_MANAGED_BY_NPM", "codex"], ["CODEX_HOME", "codex"],
-  ["CODEX_THREAD_ID", "codex"], ["CODEX_SESSION_ID", "codex"],
-  ["CURSOR_AGENT", "cursor"], ["CURSOR_TRACE_ID", "cursor"], ["GEMINI_CLI", "gemini-cli"], ["OPENCODE", "opencode"],
-  ["AMP_HOME", "amp"], ["GOOSE_TERMINAL", "goose"], ["CLINE_ACTIVE", "cline"], ["AIDER_MODEL", "aider"],
-  ["REPL_ID", "replit"], ["COPILOT_AGENT_ACTION", "copilot"]];
-
 /** Where the CLI runs: platform, CI, terminal and coding-agent host. */
-export function runEnvironment(env: Env, tty: { stdin: boolean; stdout: boolean }, cli: { version: string; standalone: boolean }) {
-  const set = (name: string) => Boolean(env[name]) && env[name] !== "0" && env[name] !== "false";
-  const ciProvider = ciVariables.find(([name]) => set(name))?.[1];
+export function runEnvironment(env: Env, tty: { stdin: boolean; stdout: boolean }, cli: { version: string; standalone: boolean }, agent?: AgentHost) {
+  const set = (name: string) => isSet(env, name);
+  const ciProvider = ciProviderFrom(env);
   const ci = Boolean(ciProvider) || set("CI");
-  const agentHost = agentVariables.find(([name]) => set(name))?.[1];
   return {
     schema_version: telemetrySchemaVersion, cli_version: cli.version, standalone: cli.standalone,
     os: ["darwin", "linux", "win32"].includes(process.platform) ? process.platform : "other",
     arch: ["arm64", "x64"].includes(process.arch) ? process.arch : "other",
     ci, ...(ciProvider ? { ci_provider: ciProvider } : {}), is_tty: tty.stdin && tty.stdout, stdout_tty: tty.stdout,
-    ...(agentHost ? { agent_host: agentHost } : {}),
+    ...(agent ? { agent_host: agent.host, agent_host_raw: agent.raw, agent_host_source: agent.source } : {}),
     ...(set("O11_CLI_UPDATE_REEXEC") ? { auto_update: env.O11_CLI_UPDATE_REEXEC === "helper" ? "helper" : "child" } : {}),
   };
 }
@@ -139,12 +128,17 @@ function classifyCause(error: unknown, phase: "parse" | "run") {
   return { error_class: errorClass, ...(network ? { network_error: network } : {}) };
 }
 
+const credentialCode = (response: unknown) => typeof response === "object" && response !== null && "code" in response
+  && typeof response.code === "string" ? response.code : undefined;
+
 /** A login failure's reason, from typed errors only. */
 export function loginFailureReason(failure: unknown, method: LoginMethod): LoginFailureReason | "invalid_code" | "unknown" {
   const error = walletError(failure);
   if (error instanceof LoginFailedError) return error.reason;
   if (error instanceof EmailLoginError) return error.status === 429 ? "rate_limited" : error.code === "invalid_otp" ? "invalid_code" : "network";
-  if (error instanceof ToolClientError) return error.status === 401 || error.status === 403 ? (method === "key_stdin" ? "invalid_key" : "expired") : "network";
+  // A setup key past its 15 unused minutes answers KEY_EXPIRED, which is not a bad key: counted apart, so expiries show.
+  if (error instanceof ToolClientError) return error.status === 401 || error.status === 403
+    ? (method === "key_stdin" && credentialCode(error.response) !== "KEY_EXPIRED" ? "invalid_key" : "expired") : "network";
   if (error instanceof DOMException) return error.name === "TimeoutError" ? "timeout" : "cancelled";
   if (error instanceof TypeError && "code" in error || networkErrorCode(error)) return "network";
   return "unknown";

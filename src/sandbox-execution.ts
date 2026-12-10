@@ -31,7 +31,13 @@ async function waitForAgents(client: SandboxClient, submitted: SandboxResult, op
     try {
       const current = await client.sandbox({ action: 'info', id, params: {} });
       agents = object(object(current.data).agents);
-      if (agents.status === 'ready') return { ...submitted, sandbox: current.sandbox ?? submitted.sandbox, data: { ...initial, agents } };
+      if (agents.status === 'ready') {
+        // One agent can fail while the other installed; the sandbox is usable, so say which one is missing.
+        const failed = Array.isArray(agents.failures) ? agents.failures.map(entry => String(object(entry).agent)).filter(name => name === 'claude' || name === 'codex') : [];
+        const names = failed.map(name => name === 'claude' ? 'Claude Code' : 'Codex').join(' and ');
+        return { ...submitted, sandbox: current.sandbox ?? submitted.sandbox, ...(failed.length ? { status: 'attention' as const } : {}),
+          data: { ...initial, agents, ...(failed.length ? { warning: `The sandbox is ready, but ${names} didn't install. Install it yourself with o11 sandbox exec, or delete the sandbox with o11 sandbox delete ${id} and create it again.` } : {}) } };
+      }
       // The sandbox exists, runs and bills; only the agent install failed. Say so instead of reporting the create as failed.
       if (agents.status === 'failed') return { ...submitted, sandbox: current.sandbox ?? submitted.sandbox, status: 'attention', data: { ...initial, agents,
         warning: `The sandbox is running and billing, but Claude Code and Codex didn't install (${String(agents.failureCode ?? 'setup_failed')}). Install them yourself with o11 sandbox exec, or delete it with o11 sandbox delete ${id}.` } };

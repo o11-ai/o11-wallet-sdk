@@ -4,8 +4,13 @@
  */
 export type HeadlessAgent = "claude" | "codex";
 
-/** Loads the agent env file o11 writes (Codex's key for o11's AI proxy), for shells that read no profile, like cron. */
-export const AGENT_ENV = 'if [ -r "$HOME/.config/o11/agent-env/codex.env" ]; then set -a; . "$HOME/.config/o11/agent-env/codex.env"; set +a; fi';
+/**
+ * Loads the env file o11 writes with the login it keeps (Claude's CLAUDE_CODE_OAUTH_TOKEN; Codex reads ~/.codex/auth.json
+ * itself), for shells that read no profile, like cron. An older sandbox's Codex key file (agent-env/codex.env) still
+ * loads until o11 replaces it.
+ */
+export const AGENT_ENV = ['if [ -r "$HOME/.config/o11/agent-env.sh" ]; then . "$HOME/.config/o11/agent-env.sh"; fi',
+  'if [ -r "$HOME/.config/o11/agent-env/codex.env" ]; then set -a; . "$HOME/.config/o11/agent-env/codex.env"; set +a; fi'].join("; ");
 
 /** `prompt` is one shell word, already quoted (or "$VAR"). */
 export function headlessAgent(agent: HeadlessAgent, binary: string, root: string, prompt: string, effort: string): string {

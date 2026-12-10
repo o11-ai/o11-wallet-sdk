@@ -1,4 +1,5 @@
-import { chmod, lstat, mkdir, open, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, rename, rm, stat } from 'node:fs/promises';
+import { ToolCallError, ToolClientError } from './client-errors.js';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
@@ -145,4 +146,49 @@ export async function reserveOutputFile(path: string, overwrite: boolean) {
       throw new Error(`Output file ${shown} already exists. Nothing was sent or charged. Choose a new file name, or add --overwrite to replace it.`);
     throw error;
   }
+}
+
+/**
+ * Checks --receipt FILE before anything is submitted: its folder must exist and FILE, when present, be a regular file
+ * (the receipt replaces it, so a scheduled rerun can reuse one path).
+ */
+export async function checkReceiptFile(path: string) {
+  const shown = JSON.stringify(path);
+  const [current, folder] = await Promise.all([lstat(path).catch(() => undefined), stat(dirname(path)).catch(() => undefined)]);
+  if (!folder?.isDirectory()) throw new Error(`The folder for receipt ${shown} does not exist. Nothing was sent or charged.`);
+  if (current && !current.isFile()) throw new Error(`Receipt ${shown} is not a regular file. Nothing was sent or charged. Choose another path.`);
+}
+
+/** Writes the printed receipt to FILE through a private sibling file renamed over it, so a reader never sees half a receipt. */
+export async function writeReceiptFile(path: string, receipt: unknown) {
+  const temporary = join(dirname(path), `.${basename(path)}.${crypto.randomUUID().slice(0, 8)}.tmp`);
+  try {
+    const handle = await open(temporary, 'wx', 0o600);
+    try { await handle.writeFile(JSON.stringify(receipt, null, 2) + '\n'); }
+    finally { await handle.close(); }
+    await rename(temporary, path);
+    return undefined;
+  } catch {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    return 'The receipt could not be saved; it is printed here. Do not submit another call.';
+  }
+}
+
+/**
+ * The receipt file's contents when no receipt came back, so it never keeps an earlier run's receipt. A refusal by the
+ * wallet, or a submission whose outcome is unknown, keeps the wallet's code and HTTP status and the idempotency key that
+ * finds or retries the same call without paying twice. A command refused here, before anything was sent, says so.
+ * `invocation`: the ID or short ID a `status` command was reading. The full message is printed on stderr.
+ */
+export function failedReceipt(error: unknown, invocationId?: string) {
+  const reference = invocationId ? { invocation: invocationId } : {};
+  if (!(error instanceof ToolCallError) && !(error instanceof ToolClientError))
+    return { ...reference, error: 'NOT_SENT', message: 'Nothing was sent or charged. The error printed says what to fix.' };
+  const cause = error instanceof ToolCallError ? error.cause : error;
+  const response = cause instanceof ToolClientError && typeof cause.response === 'object' && cause.response !== null ? cause.response : {};
+  const code = 'error' in response && typeof response.error === 'string' && /^[A-Z_]{1,80}$/.test(response.error) ? response.error : 'CALL_FAILED';
+  return { ...reference, error: code, ...(cause instanceof ToolClientError ? { status: cause.status } : {}),
+    ...(error instanceof ToolCallError ? { idempotencyKey: error.idempotencyKey } : {}),
+    message: invocationId ? 'The call could not be read. The error printed says what to do; run the same command again.'
+      : 'No receipt: the call failed or its outcome is unknown. The error printed says what to do; rerun with the same idempotency key.' };
 }

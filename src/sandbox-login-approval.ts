@@ -1,11 +1,12 @@
 import { ensureAgentCli, type LoginAgentWithCli } from './sandbox-login-agent-cli.js';
 import { placeFunction, record, type LocalLogin, type LoginAgent, type LoginAgentDefinition } from './sandbox-login-agent.js';
-import { isProxyAgent, proxyAccess, proxyAgents, proxyFingerprint, storedLoginStatus } from './sandbox-login-proxy.js';
 import { detectOrchestratorAgents, loginAgent, readSandboxSignIns, runInSandbox, transferSandboxLogins, type KeyFiles, type LoginSources, type SandboxClient } from './sandbox-login-transfer.js';
 
 /**
- * Signs a sandbox's coding agents in so they keep working after this machine's short-lived tokens expire:
- * 0. with a login stored by `o11 login claude|codex`, the agent goes through o11's proxy with a stand-in key;
+ * Signs a sandbox's coding agents in by copying from this machine. Claude Code and Codex normally get the login o11
+ * keeps instead (`o11 login claude|codex`, written by o11: sandbox-login-proxy.ts deliverSandboxLogins); they come here
+ * only with a key or token file, or with --approve / --code, the explicit opt-in for a caller that cannot run o11 login.
+ * So that agents keep working after this machine's short-lived tokens expire:
  * 1. a long-lived login from here (one-year Claude token, API key) is copied;
  * 2. a long-lived login the sandbox already holds is kept (unless `renew`), never replaced by a short-lived copy;
  * 3. otherwise the current access token is copied so the agent works now, and with `approve` the sandbox starts its
@@ -88,27 +89,6 @@ export async function copySandboxLogins(client: SandboxClient, id: string, login
   return results;
 }
 
-/**
- * The proxy sign-in, unless this call names a key or token file for the agent or finishes an approval. Returns nothing
- * when o11 holds no login for it (or can't answer, as an older server), or a note when that login needs the person.
- */
-async function proxySignIn(client: SandboxClient, id: string, agent: LoginAgent, options: SignInOptions): Promise<AgentSignIn | string | undefined> {
-  const proxy = loginAgent(agent).proxy;
-  if (!isProxyAgent(agent) || !proxy || options.keyFiles?.[`${agent}KeyFile`] || agent === 'claude' && options.sources?.claudeTokenFile || options.code !== undefined) return undefined;
-  const status = await storedLoginStatus(client, agent).catch(() => undefined);
-  if (!status?.connected) return undefined;
-  if (status.needsSignIn) return `Your ${agent} login with o11 needs you to sign in again: run o11 login ${agent}.`;
-  return (await copySandboxLogins(client, id, [proxy(await proxyAccess(client, id, agent))]))[0]!;
-}
-
-async function signInAgent(client: SandboxClient, id: string, agent: LoginAgent, options: SignInOptions): Promise<AgentSignIn> {
-  let note: string | undefined;
-  try { const placed = await proxySignIn(client, id, agent, options); if (typeof placed === 'object') return placed; note = placed; }
-  catch (error) { note = `The o11 proxy sign-in failed (${message(error)}), so the usual sign-in was used.`; }
-  const result = await signInOnly(client, id, agent, options);
-  return note ? { ...result, note: result.note ? `${note} ${result.note}` : note } : result;
-}
-
 async function signInOnly(client: SandboxClient, id: string, agent: LoginAgent, options: SignInOptions): Promise<AgentSignIn> {
   let local: LocalLogin | undefined, localError: string | undefined;
   try { [local] = await readSandboxSignIns(options.keyFiles?.[`${agent}KeyFile`] ? undefined : [agent], options.keyFiles?.[`${agent}KeyFile`] ? { [`${agent}KeyFile`]: options.keyFiles[`${agent}KeyFile`] } : {}, options.sources); }
@@ -138,32 +118,8 @@ export async function signInSandboxAgents(client: SandboxClient, id: string, opt
   const agents = [...new Set([...(options.agents ?? []), ...Object.keys(options.keyFiles ?? {}).filter(key => options.keyFiles?.[key]).map(key => key.slice(0, -'KeyFile'.length))])];
   const results: AgentSignIn[] = [];
   for (const agent of agents) {
-    try { results.push(await signInAgent(client, id, agent, options)); }
+    try { results.push(await signInOnly(client, id, agent, options)); }
     catch (error) { results.push({ agent, error: message(error) }); }
-  }
-  return results;
-}
-
-/**
- * Re-places proxy sign-ins whose stand-in key changed (o11 reissues it when a sandbox starts or resumes). Only agents
- * whose sign-in record says o11-proxy are checked; the rest are left alone.
- */
-export async function refreshProxyLogins(client: SandboxClient, id: string): Promise<AgentSignIn[]> {
-  const records = await runInSandbox(client, id, proxyAgents.map(agent => `cat "$HOME/.local/share/o11/logins/${agent}.json" 2>/dev/null | head -c 2000 | tr -d '\n'; echo`).join('\n'));
-  const lines = records.stdout.split('\n');
-  const results: AgentSignIn[] = [];
-  for (const [index, agent] of proxyAgents.entries()) {
-    let saved: Record<string, unknown> = {};
-    try { saved = record(JSON.parse(lines[index] || '{}')); } catch { /* No record. */ }
-    if (saved.source !== 'o11-proxy') continue;
-    try {
-      // The proxy answers 409 ai_login_needed while the stored login needs the person; the stand-in key itself is fine.
-      const status = await storedLoginStatus(client, agent);
-      if (!status.connected || status.needsSignIn) { results.push({ agent, loginNeeded: true, error: `The ${agent} login o11 keeps needs signing in again: run o11 login ${agent}.` }); continue; }
-      const access = await proxyAccess(client, id, agent);
-      if (saved.fingerprint === proxyFingerprint(access)) continue;
-      results.push((await copySandboxLogins(client, id, [loginAgent(agent).proxy!(access)]))[0]!);
-    } catch (error) { results.push({ agent, error: `${message(error)}. Run o11 login ${agent}, then o11 sandbox login NAME --login ${agent}.` }); }
   }
   return results;
 }

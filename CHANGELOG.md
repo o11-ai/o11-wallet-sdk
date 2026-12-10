@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.84
+
+**Added**
+- `--receipt FILE` on `call` and `status` saves the printed receipt (`id`, `shortId`, state, `billedMicros`, `nextCommand`) to FILE on every outcome, including a call still running when the wait ends (and, when no receipt came back, the wallet's error code and the idempotency key, or `NOT_SENT` when the CLI refused before sending), so a scheduler reads the charge and invocation ID from a file while `-o` keeps only the result. The file is replaced through a private sibling file, and `nextCommand` carries `--receipt`, so picking the call up rewrites it.
+- The short receipt printed with `-o` includes `shortId`.
+
+**Changed**
+- `o11 review` cuts a use case over 120 characters and a review over 500 at a word before sending, instead of refusing the batch. The wallet keeps that much and now shortens longer text too.
+- `login --key-stdin` with a setup key that expired or was already used gives the wallet's reason and names both ways forward: copy setup again, or sign in with `login --email` and `login --code-stdin`. Login telemetry counts it as `expired`, not `invalid_key`.
+
+## 0.1.83
+
+**Changed**
+- `o11 login claude` runs `claude setup-token` on your computer: click Authorize once in the tab that opens, or paste the page's code with `--code`. o11 keeps the one-year token it prints; your own Claude Code sign-in is never read or changed. `o11 login codex` still uses Codex's device code in a folder of its own.
+- `o11 sandbox create --login claude,codex` (or `--agents claude,codex`) stops before creating anything when o11 keeps no login for that agent: "Run o11 login claude on your computer first, then create the sandbox again." The sandbox then comes up signed in; the create reply shows each agent's login status.
+- `o11 sandbox login NAME` asks o11 to write the logins it keeps onto the sandbox again. Sandboxes no longer use o11's AI proxy, and a new sandbox never copies your own Claude Code or Codex sign-in. `--approve` (the sandbox signs in on its own) stays as an opt-in, and `--claude-key-file`, `--codex-key-file` and `--claude-token-file` work as before.
+- A sandbox whose Claude Code or Codex install failed while the other installed comes back ready, with a warning naming the one that didn't install.
+
+## 0.1.82
+
+**Added**
+- `o11 setup` and `o11 doctor` report `defaultInstructions`: the coding agent they run in, the instructions file that agent loads in every session, whether it holds o11's "use o11 first" block (`user`, `project`, `absent` or `unknown`), whether that agent has the o11 skill, and, when the block is missing, a next step for the agent.
+- Every command now names who ran it. `agent_host` is the agent from its environment variable, the MCP client's name under `o11 mcp`, or an agent among the parent processes. With no agent, it is `terminal` for a person at a terminal and `script` for CI and scripts. `agent_host_raw` is what was matched (a variable's name, a client name and version, or a process file name, never a path) and `agent_host_source` says which. An agent o11 does not know yet keeps its own name. Wallet requests carry both values (`x-o11-agent-host`, `x-o11-agent-host-raw`).
+- Usage events carry the same check as two values, `default_block` and `o11_skill`. Only the block's start marker and the skill folder's presence are read; no file contents are sent.
+
 ## 0.1.81
 
 **Changed**

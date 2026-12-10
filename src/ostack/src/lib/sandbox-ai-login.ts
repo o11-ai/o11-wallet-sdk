@@ -1,6 +1,7 @@
 /**
- * The Claude or ChatGPT login o11 keeps for the person (the one `o11 login claude|codex` makes), made on their o11
- * sandbox instead of their computer, so a cloud chat with only the o11 `sandbox` tool can make it too. `start` runs the
+ * The Claude or ChatGPT login o11 keeps for the person, made on their o11 sandbox instead of their computer. Normally
+ * the person runs `o11 login claude|codex` on their computer before the sandbox exists; this is the fallback for a cloud
+ * chat with only the o11 `sandbox` tool, used only when the person can't run that and agrees. `start` runs the
  * agent's own login (`claude auth login --claudeai`, `codex login --device-auth`) detached in a pseudo-terminal, with
  * its own config folder at a fixed path, and prints the link; `finish` types Claude's pasted code (Codex needs none)
  * and waits for the login file. Then ai-login-save { provider, fromSandbox } has o11 read that file, keep the login

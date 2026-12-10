@@ -5,8 +5,9 @@ import type { SandboxClient } from './sandbox-login-transfer.js';
 
 /**
  * `o11 login claude|codex` and `o11 logout claude|codex`: a Claude or ChatGPT login of its own, made on this computer in
- * a separate config folder and kept by o11, which alone refreshes it. Sandboxes use it through
- * o11's proxy with a stand-in key (sandbox-login-proxy.ts). The person's own sign-in here is never read or changed.
+ * a separate config folder and kept by o11. Claude's is a one-year `claude setup-token` key; Codex's is refreshed by o11
+ * alone. o11 writes it onto each sandbox the person creates (and `o11 sandbox login NAME` again), so the agents there
+ * come up signed in. The person's own sign-in here is never read or changed.
  */
 export const aiLoginProviders = ['claude', 'codex'] as const;
 const usage = {
@@ -72,8 +73,9 @@ export async function aiLoginCommand(command: 'login' | 'logout', provider: AiPr
   if (command === 'logout') {
     if (args.length) throw new Error(`Use o11 logout ${provider}`);
     await cancelLogin(provider, deps.sources);
-    await deps.client.sandbox({ action: 'ai-login-delete', params: { provider } });
-    return { provider, removed: true, note: 'Sandboxes stop using it. Run o11 login again to bring it back.' };
+    const reply = await deps.client.sandbox({ action: 'ai-login-delete', params: { provider } });
+    const data = reply.data && typeof reply.data === 'object' && !Array.isArray(reply.data) ? reply.data : {};
+    return { ...data, provider, removed: true, note: `o11 no longer keeps your ${provider} login, and new sandboxes come up without it. Run o11 login ${provider} to bring it back.` };
   }
   const flags = aiLoginArguments(provider, args);
   if (flags['--serve']) { await serveLogin(provider, deps.sources, save); return undefined; }

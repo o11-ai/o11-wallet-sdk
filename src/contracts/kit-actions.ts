@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { KIT_OBJECT_LIMITS, kitObjectHashSchema } from "./kit-objects.js";
-import { KIT_UPDATE_POLICIES, kitCreateInput, kitFileInput, kitLineInput, kitSlugInput, kitWebsiteInput } from "./kits.js";
+import { KIT_INSTALL_SCOPES, KIT_UPDATE_POLICIES, kitCreateInput, kitFileInput, kitLineInput, kitSlugInput, kitWebsiteInput } from "./kits.js";
 
 /** A kit by name ("acme-seo") or by any link to it: o11.ai/kits/acme-seo, its skill.md, or the wallet's kit page. */
 export const kitRefSchema = z.string().trim().min(1).max(300);
@@ -24,6 +24,8 @@ export function kitSlugFromRef(ref: string): string | null {
 
 const kit = z.object({ kit: kitRefSchema }).strict();
 const none = z.object({}).strict();
+/** add and remove: for the whole workspace (owners and admins) or just for me. Left out: the team when you may, else just you. */
+const scoped = z.object({ kit: kitRefSchema, scope: z.enum(KIT_INSTALL_SCOPES).optional() }).strict();
 
 /** A binary file to upload before `push`: its kit path, SHA-256 and size. */
 export const kitUploadInput = z.object({
@@ -33,21 +35,22 @@ export const kitUploadInput = z.object({
 }).strict();
 
 /**
- * Everything people do with kits outside the wallet's pages, by name: find and add kits, and publish their own as a
- * seller. The o11 CLI (`o11 kit <action>`) and the MCP tool `kit_manage` each map every action here, and the wallet
- * runs each one the same way for both, so the two always do the same things. `write` actions change the workspace.
+ * Everything people do with kits, by name: find and add kits, and make their own for themselves, their team or
+ * everyone. The o11 CLI (`o11 kit <action>`), the MCP tool `kit_manage` and the HTTP API each map every action here,
+ * and the wallet runs each one the same way for all, so they always do the same things. `write` actions change the
+ * workspace.
  */
 export const KIT_ACTIONS = {
-  list: { write: false, input: none, summary: "Every kit this workspace can add, marking the ones it added." },
-  add: { write: true, input: kit, summary: "Add a kit by name or link for the whole workspace. Owners and admins." },
-  remove: { write: true, input: kit, summary: "Remove a kit. The team's files and settings for it stay." },
+  list: { write: false, input: none, summary: "Every kit you can add: the store, your team's and your own, marking the ones added." },
+  add: { write: true, input: scoped, summary: "Add a kit by name or link, for the team (owners and admins) or just for you (scope me). Default: the team when you may." },
+  remove: { write: true, input: scoped, summary: "Remove a kit, for the team or just for you. The team's files and settings for it stay." },
   policy: {
     write: true,
     input: z.object({ kit: kitRefSchema, policy: z.enum(KIT_UPDATE_POLICIES), release: z.string().min(1).max(80).optional() }).strict(),
     summary: "How an added kit takes new releases: auto, ask, or pinned to a release (default: the current one). Needs Manage settings.",
   },
   update: { write: true, input: kit, summary: "Move a kit set to ask to its new live release. Needs Manage settings." },
-  seller: { write: false, input: none, summary: "This workspace's seller profile and its kits, with where each release stands." },
+  seller: { write: false, input: none, summary: "The kits you can edit (your own and, for owners and admins, the team's) with where each stands, and the workspace's publisher profile." },
   profile: {
     write: true,
     input: z.object({
@@ -56,9 +59,9 @@ export const KIT_ACTIONS = {
       website: kitWebsiteInput.nullish(),
       about: z.string().trim().max(280).nullish(),
     }).strict(),
-    summary: "Create or change the seller profile buyers see on every kit this workspace publishes. Owners and admins.",
+    summary: "Change the publisher name, website and line people see on this workspace's public kits. Made for you on the first kit. Owners and admins.",
   },
-  create: { write: true, input: kitCreateInput.strict(), summary: "Start a private kit with a starter draft that passes the checks." },
+  create: { write: true, input: kitCreateInput.strict(), summary: "Start a kit just for you (visibility personal, the default) or for your team, with a starter draft that passes the checks." },
   draft: { write: false, input: kit, summary: "Your kit's draft: every file, its release and what the checks found." },
   upload: {
     write: true,
@@ -70,8 +73,10 @@ export const KIT_ACTIONS = {
     input: z.object({ kit: kitRefSchema, files: z.array(kitFileInput).min(1).max(300) }).strict(),
     summary: "Replace your kit's draft with these files and run the checks. Errors block submit; warnings go to the reviewer.",
   },
-  try: { write: true, input: kit, summary: "Use your kit's draft in this workspace before you submit it." },
-  submit: { write: true, input: kit, summary: "Send the draft to o11 for review. It goes public once a person approves it." },
+  try: { write: true, input: kit, summary: "Use your kit's draft yourself before you release it." },
+  release: { write: true, input: kit, summary: "Release the draft to the kit's people (just you, or your team) with no review. Public kits update through submit." },
+  share: { write: true, input: kit, summary: "Share a kit you made just for you with your whole team. Owners and admins." },
+  submit: { write: true, input: kit, summary: "Send the draft to o11 for review to list it publicly. It goes public once a person approves it. Owners and admins." },
   withdraw: { write: true, input: kit, summary: "Take a release out of review, back to draft." },
 } as const;
 

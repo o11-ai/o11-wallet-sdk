@@ -5,7 +5,7 @@ import { sandboxUsage } from './cli-sandbox-usage.js';
 
 export { sandboxUsage };
 
-export const modelKeyStorageMessage = "o11 doesn't store model keys for sandboxes. Use --login claude,codex or --claude-key-file/--codex-key-file.";
+export const modelKeyStorageMessage = "Sandbox requests can't carry model keys. Run o11 login claude or o11 login codex on your computer: o11 keeps that login and writes it onto your sandboxes.";
 const aliases: Record<string, string> = { new: 'create', get: 'info', rm: 'delete', run: 'exec', ps: 'processes', sh: 'shell' };
 const withoutId = new Set(['create', 'get-or-create', 'list', 'limits', 'help', 'operation', 'billing', 'pricing', 'capabilities', 'saved-snapshots', 'account', 'templates', 'template-get', 'providers', 'sizes',
   'ai-login-status', 'ai-login-save', 'ai-login-delete']);
@@ -202,9 +202,12 @@ export async function sandboxRequest(values: string[]) {
       if (names.some(name => !['claude', 'codex'].includes(name))) throw new Error('Use --agents claude,codex or --agents none');
       configured = { claude: { enabled: names.includes('claude') }, codex: { enabled: names.includes('codex') } };
     } else if (params.agents && typeof params.agents === 'object' && !Array.isArray(params.agents)) configured = params.agents as Record<string, unknown>;
-    else configured = { claude: { enabled: true }, codex: { enabled: true } };
+    // A version alone names only that agent; the other keeps o11's default, so it is never asked for (and refused
+    // for want of a login) by accident.
+    else configured = Object.fromEntries(['claude', 'codex'].filter(name => Object.hasOwn(params, `${name}Version`)).map(name => [name, { enabled: true }]));
     for (const name of ['claude', 'codex']) {
       const entry = configured[name];
+      if (entry === undefined && typeof params.agents !== 'object' && typeof params.agents !== 'string') continue;
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`Supply agents.${name}.enabled`);
       const fields = entry as Record<string, unknown>;
       const version = params[`${name}Version`];

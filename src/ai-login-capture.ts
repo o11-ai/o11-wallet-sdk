@@ -1,20 +1,22 @@
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { credentialDirectory } from './config.js';
 import { aiLoginFromFile } from './contracts/sandboxes.js';
-import { record, text } from './sandbox-login-agent.js';
+import { record } from './sandbox-login-agent.js';
 
 /**
  * The sign-in behind `o11 login claude|codex`. A detached helper (this CLI with --serve) runs the agent's own login in
  * a pseudo-terminal with its own config folder (CLAUDE_CONFIG_DIR, CODEX_HOME), so the person's sign-in on this
- * computer is never read or changed. The login made there is sent to o11 (ai-login-save), and the folder is deleted.
- * Tokens never reach stdout or a command line. The helper writes its link (and Codex's code) to a 0600 file for the
- * command that started it, which waits for the result or hands it a pasted code.
+ * computer is never read or changed. Claude runs `claude setup-token`: it opens the person's browser on Claude's page
+ * with a localhost callback, so one Authorize click finishes it (or the page's code is pasted back), and prints a
+ * one-year token, read here from its output. Codex runs `codex login --device-auth` and leaves auth.json in its folder.
+ * The login is sent to o11 (ai-login-save) and the folder deleted. Tokens never reach stdout or a command line. The
+ * helper writes its link (and Codex's code) to a 0600 file for the command that started it, which waits for the result
+ * or hands it a pasted code.
  */
 export type AiProvider = 'claude' | 'codex';
-export type Credentials = { accessToken: string; refreshToken: string; expiresAt: string; accountId?: string; scopes?: string[] };
+export type Credentials = { accessToken: string; refreshToken?: string; expiresAt: string; accountId?: string; scopes?: string[] };
 export type Save = (provider: AiProvider, credentials: Credentials) => Promise<void>;
 export type Sources = { profile?: string; env?: Record<string, string | undefined> };
 export type State = { state: 'done' | 'failed' | 'expired' | 'waiting'; detail?: string };
@@ -23,12 +25,15 @@ export type Started = { url: string; code?: string; browserOpened: boolean };
 const MINUTES = 30;
 const codePattern = /^[A-Za-z0-9._~#-]{8,512}$/;
 const tokenText = /sk-ant-[A-Za-z0-9_-]+/g;
+const YEAR = 365 * 86_400_000;
 const folder = (provider: AiProvider, sources: Sources) => join(credentialDirectory(sources.profile), 'ai-login', provider);
 const message = (error: unknown) => (error instanceof Error ? error.message : 'failed').replace(tokenText, '[redacted]').slice(0, 200);
 
 /** Terminal output as plain text: cursor moves become spaces, other escapes go. */
 export function plainTerminalText(raw: string) {
   return raw.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[(\d*)C/g, (_m, count: string) => ' '.repeat(Number(count) || 1))
+    // Claude Code draws the gap between words as a jump to a column.
+    .replace(/\x1b\[\d*G/g, ' ')
     .replace(/\x1b\[[0-9;?<>]*[A-Za-z]/g, '');
 }
 
@@ -43,7 +48,22 @@ export function loginEnvironment(provider: AiProvider, env: Record<string, strin
 
 export function loginCommand(provider: AiProvider) {
   if (provider === 'codex') return ['codex', '-c', 'cli_auth_credentials_store=file', 'login', '--device-auth'];
-  return ['claude', 'auth', 'login', '--claudeai'];
+  return ['claude', 'setup-token'];
+}
+
+/**
+ * The token `claude setup-token` prints after a sign-in, as a login to save: no refresh token, one year (or the
+ * lifetime it states), inference only. A token counts once the line after it shows, so a half-written one never does;
+ * `ended` (the command exited) accepts it without that line.
+ */
+export function setupTokenLogin(output: string, ended = false, now = Date.now()): Credentials | undefined {
+  const plain = plainTerminalText(output);
+  const token = /(sk-ant-oat01-[A-Za-z0-9_-]{60,})\s+Store\s+this\s+token/.exec(plain)?.[1]
+    ?? (ended ? /sk-ant-oat01-[A-Za-z0-9_-]{60,}(?![A-Za-z0-9_-])/.exec(plain)?.[0] : undefined);
+  if (!token) return undefined;
+  const valid = /valid\s+for\s+(\d+)\s*(years?|y\b|days?|d\b)/i.exec(plain);
+  const lifetime = !valid ? YEAR : /^y/i.test(valid[2]!) ? Number(valid[1]) * YEAR : Number(valid[1]) * 86_400_000;
+  return { accessToken: token, expiresAt: new Date(now + (lifetime > 0 ? lifetime : YEAR)).toISOString(), scopes: ['user:inference'] };
 }
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -57,8 +77,10 @@ export function openerScript(dir: string, browser: string | undefined) {
 export function loginLink(provider: AiProvider, output: string): Omit<Started, 'browserOpened'> | undefined {
   const plain = plainTerminalText(output);
   if (provider === 'claude') { const url = /https:\/\/\S+\/oauth\/authorize\?\S+/.exec(plain)?.[0]; return url ? { url } : undefined; }
-  const url = /https:\/\/auth\.openai\.com\/\S+/.exec(plain)?.[0], code = /\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/.exec(plain)?.[0];
-  return url && code ? { url, code } : undefined;
+  const link = /https:\/\/auth\.openai\.com\/\S+/.exec(plain);
+  // The code comes after the link; earlier lines can hold a path that looks like one.
+  const code = link ? /\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/.exec(plain.slice(link.index + link[0].length))?.[0] : undefined;
+  return link && code ? { url: link[0], code } : undefined;
 }
 
 async function json(path: string) {
@@ -66,24 +88,8 @@ async function json(path: string) {
   return undefined;
 }
 
-/** macOS keeps Claude Code's login in the keychain, under a name with a hash of CLAUDE_CONFIG_DIR. Read, then removed. */
-function keychainCredentials(home: string) {
-  if (process.platform !== 'darwin') return undefined;
-  const service = `Claude Code-credentials-${createHash('sha256').update(home).digest('hex').slice(0, 8)}`;
-  const found = Bun.spawnSync(['security', 'find-generic-password', '-s', service, '-w'], { stdout: 'pipe', stderr: 'ignore' });
-  if (found.exitCode !== 0) return undefined;
-  Bun.spawnSync(['security', 'delete-generic-password', '-s', service], { stdout: 'ignore', stderr: 'ignore' });
-  try { return record(JSON.parse(found.stdout.toString())); } catch { return undefined; }
-}
-
-/** The login the agent saved in its own folder, once it has one. */
-export async function readCredentials(provider: AiProvider, home: string): Promise<Credentials | undefined> {
-  if (provider === 'codex') return aiLoginFromFile('codex', await json(join(home, 'auth.json')));
-  const login = aiLoginFromFile('claude', await json(join(home, '.credentials.json')) ?? keychainCredentials(home));
-  if (!login) return undefined;
-  const accountId = text(record((await json(join(home, '.claude.json')))?.oauthAccount).accountUuid);
-  return { ...login, ...(accountId ? { accountId } : {}) };
-}
+/** The Codex login saved in its own folder, once it has one. */
+export const readCodexCredentials = async (home: string): Promise<Credentials | undefined> => aiLoginFromFile('codex', await json(join(home, 'auth.json')));
 
 async function alive(dir: string) {
   const pid = Number(await readFile(join(dir, 'pid'), 'utf8').catch(() => ''));
@@ -164,7 +170,7 @@ export async function serveLogin(provider: AiProvider, sources: Sources, save: S
     terminal: { cols: 1000, rows: 50, data(_terminal, data) { raw += decoder.decode(data, { stream: true }); } } });
   const deadline = Date.now() + MINUTES * 60_000;
   const lastLine = (from = 0) => plainTerminalText(raw.slice(from)).split('\n').map(line => line.trim()).filter(line => line && !line.includes('sk-ant')).at(-1)?.slice(0, 200);
-  const result = () => readCredentials(provider, home);
+  const result = async (ended = false) => provider === 'claude' ? setupTokenLogin(raw, ended) : readCodexCredentials(home);
   let state: State = { state: 'expired', detail: `The sign-in was not approved in time. Run o11 login ${provider} for a new link.` };
   try {
     let link = loginLink(provider, raw);
@@ -173,15 +179,15 @@ export async function serveLogin(provider: AiProvider, sources: Sources, save: S
     await writeFile(join(dir, 'link.json'), JSON.stringify(link), { mode: 0o600 });
     await writeState(dir, { state: 'waiting' });
     let credentials: Credentials | undefined, pasted: { at: number; until: number } | undefined;
-    const noLogin = ` It gave no login o11 can refresh. Run o11 login ${provider} to try again.`;
+    const noLogin = ` It gave no login for o11 to keep. Run o11 login ${provider} to try again.`;
     while (!credentials && Date.now() < deadline) {
       credentials = await result();
       if (credentials) break;
-      if (child.exitCode !== null) { await Bun.sleep(500); credentials = await result(); if (!credentials) { state = { state: 'failed', detail: `${lastLine() ?? 'The sign-in ended'}.${noLogin}` }; return; } break; }
+      if (child.exitCode !== null) { await Bun.sleep(500); credentials = await result(true); if (!credentials) { state = { state: 'failed', detail: `${lastLine() ?? 'The sign-in ended'}.${noLogin}` }; return; } break; }
       // A wrong code leaves Claude asking again, so it fails here and the person starts over with a new link.
       if (pasted && (Date.now() > pasted.until || /error|invalid|failed/i.test(plainTerminalText(raw.slice(pasted.at))))) {
         await Bun.sleep(1000);
-        if (!(credentials = await result())) { state = { state: 'failed', detail: `That code did not work (${lastLine(pasted.at) ?? 'no answer'}). Run o11 login claude for a new link.` }; return; }
+        if (!(credentials = await result(child.exitCode !== null))) { state = { state: 'failed', detail: `That code did not work (${lastLine(pasted.at) ?? 'no answer'}). Run o11 login claude for a new link.` }; return; }
         break;
       }
       const code = provider === 'claude' && !pasted ? await readFile(join(dir, 'code'), 'utf8').catch(() => '') : '';

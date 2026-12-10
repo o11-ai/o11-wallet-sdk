@@ -23,7 +23,8 @@ import { fundingLinks, fundingNextStep } from './cli-funding-links.js';
 import { managementOperationSchemas } from './contracts/agent-permissions.js';
 import { searchArguments } from './cli-search.js';
 import { invocationHistoryInputSchema, invocationShortIdSchema } from './contracts/invocation-lifecycle.js';
-import { executionArguments, executeInvocation, historyCursor, historyTotals, invocationFollowup, sinceTimestamp } from './cli-execution.js';
+import { executionArguments, historyCursor, historyTotals, invocationFollowup, sinceTimestamp } from './cli-execution.js';
+import { executeInvocation } from './cli-invocation.js';
 import { presentLargeResult } from './cli-result-file.js';
 import { commandHelp, commandSynopsis, compactInspection, inspectArguments, isWalletCommand, unknownCommand } from './cli-help.js';
 import { executeQuote, quoteArguments } from './cli-call.js';
@@ -339,7 +340,7 @@ function safeHttpError(error: ToolClientError) {
   // With no profile chosen, an environment key wins over saved logins, so logging in again would not help.
   const environmentKey = !profile && !process.env.O11_TOOLS_PROFILE && Boolean(process.env.O11_TOOLS_URL && process.env.O11_API_KEY);
   if (error.status === 401) return `${head} ${message ? message + ' ' : ''}${command === 'login'
-    ? `The wallet rejected this key. Copy a fresh setup prompt from the wallet and run ${program} login again.`
+    ? `The wallet rejected this key. Copy a fresh setup prompt from the wallet and run ${program} login again, or sign in with your email: ${program} login --email YOUR_EMAIL.`
     : `${message ? '' : 'This key was revoked, expired or is invalid. '}${['call', 'invoke'].includes(command ?? '')
       ? 'Nothing was submitted. ' : ''}${environmentKey
         ? `This key comes from O11_API_KEY: set a current key there, or unset O11_TOOLS_URL and O11_API_KEY and run ${program} login.`
@@ -407,6 +408,12 @@ function safeHttpError(error: ToolClientError) {
     ? `${head} ${said}${code === 'INVALID_INPUT' ? issueDetails(error.response) : ''}${advice[code]}${code === 'INVALID_INPUT' && !issueDetails(error.response) ? safeIssuePaths(error.response) : ''}${
       terminal && code === 'INVALID_INPUT' && message ? ' Change the request before trying again.' : ''}`
     : `${head} ${said}Check access, request inputs, or the existing ${command === 'purchases' ? 'purchase' : 'invocation'}.`;
+}
+/** Whether this agent loads o11's default block, for setup and doctor (default-instructions.ts). */
+async function defaultInstructions() {
+  const [{ defaultInstructionsCheck }, { detectAgentHost }] = await Promise.all([import('./default-instructions.js'), import('./agent-host.js')]);
+  const agent = detectAgentHost(process.env, Boolean(process.stdin.isTTY && process.stdout.isTTY));
+  return defaultInstructionsCheck(agent.host === 'terminal' || agent.host === 'script' ? undefined : agent.host);
 }
 // The wallet API applies publicFacing to every response and error it sends, so the CLI prints them as received.
 function print(value: unknown, detailed = false) { console.log(JSON.stringify(value, null, detailed ? 2 : undefined)); }
@@ -568,7 +575,7 @@ try {
       const { origin, cardId: selectedCard } = keyStdinOptions(args);
       const { exchangeSetupKey } = await import('./setup-key.js');
       const supplied = (await Bun.stdin.text()).trim();
-      const config = { baseUrl: origin, apiKey: await exchangeSetupKey(origin, supplied) };
+      const config = { baseUrl: origin, apiKey: await exchangeSetupKey(origin, supplied, program) };
       telemetry.wallet(origin);
       // A traded setup key is spent, so its replacement is saved before the checks that could still fail.
       const exchanged = config.apiKey !== supplied;
@@ -610,13 +617,13 @@ try {
           const { verifyMcpBridge } = await import('./mcp.js');
           return verifyMcpBridge(profile, selectedCardId);
         } : undefined);
-        result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, ...(profile ? { profile } : {}) };
+        result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, ...(profile ? { profile } : {}), defaultInstructions: await defaultInstructions() };
         if (!checks.ready) process.exitCode = 2;
         break;
       }
       case 'doctor':
-        { const checks = await client.doctor(); result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin };
-        if (args[0] === '--fix') result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin,
+        { const checks = await client.doctor(); result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, defaultInstructions: await defaultInstructions() };
+        if (args[0] === '--fix') result = { ...result as object,
           ...await (await import('./cli-report-diagnosis.js')).doctorFix({ version, cliUpdate, baseUrl: config.baseUrl, profile,
             environmentKey: !profile && Boolean(process.env.O11_TOOLS_URL && process.env.O11_API_KEY), cards: checks.cards.items.length,
             cardId: 'cardId' in checks ? checks.cardId : undefined }) };

@@ -3,8 +3,11 @@ kit: 1
 name: growth
 title: Growth
 summary: Work out how a company or a creator grew from public evidence, and turn it into plays you can copy.
-release: 0.13.5
+release: 0.13.6
 license: MIT
+category: research
+visuals:
+  - visuals/1.webp
 uses:
   effects: [read, spend]
 workflows:

@@ -2,6 +2,10 @@
 
 `o11 ostack setup status` shows the sections newer than the version a person last reviewed, so the agent can say what changed. Keep each entry to what a user would notice.
 
+## 0.13.6
+- Claude Code and Codex in your o11 sandbox sign in with the login you make once on your computer (`o11 login claude`, `o11 login codex`). Nobody signs in inside the sandbox.
+- New beta kit, **Bug audit**: your agent reads every log, analytics, billing and database source you use, read-only, verifies each finding against data, code and recent changes, and reports only what is real, ranked, with what it could not check. Findings are tracked in your own ledger, and fixes are pull requests only for the findings you pick.
+
 ## 0.13.5
 - Twin and UGC talking clips are made with HeyGen Avatar 6 Turbo by default; ask for Captions by name.
 

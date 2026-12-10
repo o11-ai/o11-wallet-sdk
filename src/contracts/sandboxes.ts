@@ -33,14 +33,18 @@ export const sandboxResultSchema = z.object({
 });
 /**
  * Agent sign-ins o11 keeps and refreshes for a person (`o11 login claude|codex`). Account-level actions take no id;
- * ai-access takes the sandbox id and returns a placeholder the AI proxy swaps for the real token. Secrets go in on
+ * ai-login-deliver takes the sandbox id and writes the saved login onto it; ai-access (older sandboxes) takes the sandbox id and returns a placeholder the AI proxy swaps for the real token. Secrets go in on
  * ai-login-save only and never come back out.
  */
 export const aiLoginProviderSchema = z.enum(["claude", "codex"]);
-export const aiLoginActions = ["ai-login-save", "ai-login-status", "ai-login-delete", "ai-access"] as const;
+export const aiLoginActions = ["ai-login-save", "ai-login-status", "ai-login-delete", "ai-access", "ai-login-deliver"] as const;
+/**
+ * A login to keep. refreshToken is absent for a Claude login made with `claude setup-token`: a one-year key o11 uses
+ * until it expires, then asks the person to sign in again.
+ */
 export const aiLoginTokenParamsSchema = z.strictObject({
   provider: aiLoginProviderSchema,
-  accessToken: z.string().min(1).max(8192), refreshToken: z.string().min(1).max(8192),
+  accessToken: z.string().min(1).max(8192), refreshToken: z.string().min(1).max(8192).optional(),
   /** ISO time or Unix milliseconds. */
   expiresAt: z.union([z.iso.datetime({ offset: true }), z.number().int().positive()]),
   accountId: z.string().min(1).max(200).optional(),
@@ -54,6 +58,12 @@ export const aiLoginTokenParamsSchema = z.strictObject({
 export const aiLoginFromSandboxParamsSchema = z.strictObject({ provider: aiLoginProviderSchema, fromSandbox: z.string().trim().min(1).max(128) });
 export const aiLoginSaveParamsSchema = z.union([aiLoginTokenParamsSchema, aiLoginFromSandboxParamsSchema]);
 export const aiLoginProviderParamsSchema = z.strictObject({ provider: aiLoginProviderSchema });
+/** ai-login-deliver (takes the sandbox id): writes the caller's saved login(s) onto that sandbox now. Never returns a token. */
+export const aiLoginDeliverParamsSchema = z.strictObject({ provider: aiLoginProviderSchema.optional() });
+export const aiLoginDeliverStatusSchema = z.enum(["added", "missing", "needs-sign-in", "failed"]);
+export const aiLoginDeliverResultSchema = z.object({
+  agents: z.array(z.object({ provider: aiLoginProviderSchema, status: aiLoginDeliverStatusSchema, expiresAt: z.string().optional() })),
+});
 export type AiLoginTokens = { accessToken: string; refreshToken: string; expiresAt: string; accountId?: string; scopes?: string[] };
 const loginRecord = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const loginText = (value: unknown) => typeof value === "string" ? value : "";

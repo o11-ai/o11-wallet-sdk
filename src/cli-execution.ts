@@ -1,5 +1,6 @@
 import { invocationReferenceSchema, invocationShortIdSchema, type invocationHistoryPageSchema } from "./contracts/invocation-lifecycle.js";
 import { z } from 'zod';
+import { resolve } from 'node:path';
 import { lstat, rename, rm, type FileHandle } from 'node:fs/promises';
 import { defaultCallWaitMs, ToolClient, ToolClientError, type InvocationReceipt } from './client.js';
 import { callArguments, callProgress, callRequest } from './cli-call.js';
@@ -10,11 +11,11 @@ import { dollarsToMicros } from './cli-batch.js';
 import { hitRuleArgument, hitValue, noHitExitCode, usd } from './cli-hit.js';
 
 export type ExecutionCommand = 'call' | 'status' | 'wait';
-const usage = 'Use o11 call TOOL_ID [--input JSON|@FILE] or o11 status INVOCATION_ID [--wait [SECONDS]] [--hit RULE] [--output NEW_FILE]';
+const usage = 'Use o11 call TOOL_ID [--input JSON|@FILE] or o11 status INVOCATION_ID [--wait [SECONDS]] [--hit RULE] [--output NEW_FILE] [--receipt FILE]';
 export function executionArguments(command: ExecutionCommand, values: string[]) {
   if (!values[0] || values[0].startsWith('-')) throw new Error(usage);
   const requestArguments = [values[0]];
-  let timeoutMs: number | undefined, output: string | undefined, detailed = false, noWait = false, overwrite = false;
+  let timeoutMs: number | undefined, output: string | undefined, receipt: string | undefined, detailed = false, noWait = false, overwrite = false;
   let hit: HitRule | undefined, runMaxMicros: string | undefined;
   for (let index = 1; index < values.length; index++) {
     const flag = values[index]!;
@@ -37,6 +38,10 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
       if (output !== undefined) throw new Error('Supply one output file');
       output = values[++index];
       if (!output || output.startsWith('-')) throw new Error('Supply a new output file after -o');
+    } else if (flag === '--receipt') {
+      if (receipt !== undefined) throw new Error('Supply one receipt file');
+      receipt = values[++index];
+      if (!receipt || receipt.startsWith('-')) throw new Error('Supply a file after --receipt');
     } else if (flag === '--detailed') {
       if (detailed) throw new Error('Supply --detailed once');
       detailed = true;
@@ -62,9 +67,11 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   else invocationReferenceSchema.parse(requestArguments[0]);
   if (noWait && timeoutMs !== undefined) throw new Error('Use --wait or --no-wait, not both');
   if (overwrite && output === undefined) throw new Error('--overwrite applies to -o FILE');
+  // Compared as resolved paths: ./r.json and r.json are one file, and the receipt would replace the paid result.
+  if (receipt !== undefined && output !== undefined && resolve(receipt) === resolve(output)) throw new Error('Use different files for --receipt and -o');
   // A call waits for its result by default, like a plain HTTP request; --no-wait prints the queued receipt.
   const defaultWait = command === 'wait' || command === 'call' && !noWait ? defaultCallWaitMs : undefined;
-  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, detailed, overwrite, hit, runMaxMicros };
+  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros };
 }
 
 function unsuccessful(receipt: InvocationReceipt) {
@@ -81,15 +88,17 @@ export function cliRecoveryCommand(args: string[], invocation: readonly string[]
   return (windows ? '& ' : '') + [...invocation, ...args].map(quote).join(' ');
 }
 /** runIdSupplied is false when this process made up its own run ID, so later calls cannot share it unless told. */
-type ExecutionContext = { profile?: string; cardId?: string; runId: string; runIdSupplied?: boolean; invocation?: readonly string[] };
+export type ExecutionContext = { profile?: string; cardId?: string; runId: string; runIdSupplied?: boolean; invocation?: readonly string[] };
 function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'runId'>, context: ExecutionContext,
-  options: { timeoutMs?: number; output?: string; detailed?: boolean; overwrite?: boolean; hit?: HitRule }) {
+  options: { timeoutMs?: number; output?: string; receipt?: string; detailed?: boolean; overwrite?: boolean; hit?: HitRule }) {
   const cardId = reference.cardId ?? context.cardId;
   const runId = reference.runId ?? context.runId;
   return cliRecoveryCommand([...(context.profile ? ['--profile', context.profile] : []),
     // A wait shorter than the default would time out again for an agent that follows this command.
     'status', reference.id, '--wait', ...(options.timeoutMs && options.timeoutMs > defaultCallWaitMs ? [String(Math.ceil(options.timeoutMs / 1000))] : []),
     ...(options.output ? ['--output', options.output, ...(options.overwrite ? ['--overwrite'] : [])] : []),
+    // The picked-up call rewrites the same receipt, so a scheduler keeps reading one file.
+    ...(options.receipt ? ['--receipt', options.receipt] : []),
     ...(options.detailed ? ['--detailed'] : []),
     // The rule travels with the command, so the picked-up call is judged the same way and exits 0 or 3.
     ...(options.hit === undefined ? [] : ['--hit', typeof options.hit === 'string' ? options.hit : JSON.stringify(options.hit)]),
@@ -99,8 +108,9 @@ function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'run
  * Running calls are checked again with the same ID. A call held for a person's approval gets the same command,
  * but only as its resume step: waiting before the approval would just return the held receipt again.
  */
-export function invocationFollowup(receipt: InvocationReceipt, context: ExecutionContext, output?: string, detailed?: boolean, overwrite?: boolean, hit?: HitRule): Followup {
-  const command = () => resumeCommand(receipt, context, { output, detailed, overwrite, hit });
+export function invocationFollowup(receipt: InvocationReceipt, context: ExecutionContext, output?: string, detailed?: boolean, overwrite?: boolean, hit?: HitRule,
+  receiptFile?: string): Followup {
+  const command = () => resumeCommand(receipt, context, { output, detailed, overwrite, hit, receipt: receiptFile });
   if (receipt.state === 'awaiting_approval') return { wait: { outcome: 'action_required', resumeCommand: command() } };
   return settled(receipt) ? {} : { nextCommand: command() };
 }
@@ -144,8 +154,7 @@ function outputSummary(id: string, receipt: InvocationReceipt | undefined, idemp
 }
 
 /** Reserve a private new file before submission; keep its payload off stdout by default. */
-export async function executeInvocation(client: ToolClient, command: ExecutionCommand, values: string[], context: ExecutionContext) {
-  const options = executionArguments(command, values);
+export async function runInvocation(client: ToolClient, command: ExecutionCommand, options: ReturnType<typeof executionArguments>, context: ExecutionContext) {
   if (command === 'wait') process.stderr.write(`o11: wait is no longer needed. call returns the result, and status ID --wait picks up a running call.\n`);
   // A waited call re-attaches to the same call until it finishes. If the caller's shell kills it first, the progress
   // line names the call (o11 status ID --wait picks it up), and the key lets a rerun reuse it instead of paying again.
@@ -192,7 +201,8 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
               message: ambiguous ? 'This short ID matches more than one call. Use the full ID from its receipt or history.'
                 : 'Could not read this invocation. Check access to its card and wait again with the same ID.' } };
           const outputFile = options.output ? { path: options.output, saved: false } : undefined;
-          return { result: outputFile && !options.detailed ? outputSummary(id, original, idempotencyKey, followup, outputFile)
+          return { result: outputFile && !options.detailed ? { ...(original?.shortId ? { shortId: original.shortId } : {}),
+            ...outputSummary(id, original, idempotencyKey, followup, outputFile) }
             : { ...(original ?? { id }), ...(idempotencyKey ? { idempotencyKey } : {}), ...followup, ...(outputFile ? { outputFile } : {}) },
           exitCode: 2 };
         }
@@ -205,7 +215,7 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
     const nextCommand = outcome === 'timed_out' ? resume : undefined;
     const followup: Followup = outcome
       ? { wait: { outcome, ...(resume ? { resumeCommand: resume } : {}) }, ...(nextCommand ? { nextCommand } : {}) }
-      : receipt ? invocationFollowup(receipt, context, options.output, options.detailed, options.overwrite, options.hit) : {};
+      : receipt ? invocationFollowup(receipt, context, options.output, options.detailed, options.overwrite, options.hit, options.receipt) : {};
     // First in the receipt so an agent sees it before the result: one run ID per task gives one total.
     const runHint = command === 'call' && context.runIdSupplied === false && reference.runId ? { runHint:
       `Group this task: export O11_RUN_ID=${reference.runId} (or pass --run-id ${reference.runId}) on later calls, then o11 run-status ${reference.runId} totals them.` } : {};
@@ -253,7 +263,7 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
       if (options.detailed && saved && payload != null && encoded && encoded.length > inlineResultBytes)
         return { result: spilledResult(printed, { path: options.output, bytes: Buffer.byteLength(JSON.stringify(payload, null, 2) + '\n') }, payload), exitCode };
       return { result: options.detailed ? printed
-        : { ...lead, ...outputSummary(reference.id, receipt ?? original, idempotencyKey, followup, outputFile) }, exitCode };
+        : { ...(shortId ? { shortId } : {}), ...lead, ...outputSummary(reference.id, receipt ?? original, idempotencyKey, followup, outputFile) }, exitCode };
     }
     return { result, exitCode };
   } finally {

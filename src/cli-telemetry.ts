@@ -8,6 +8,8 @@ import { classifyError, commandName, flagNames, loginFailureProperties, loginFai
 import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
 import { compiledCli } from "./cli-update.js";
 import { reportOutcomeProperties } from "./cli-report-telemetry.js";
+import { defaultBlockStatus, o11SkillInstalled } from "./default-instructions.js";
+import { detectAgentHost, withMcpClient, type AgentHost } from "./agent-host.js";
 import type { LoginAuth } from "./browser-login.js";
 
 /**
@@ -34,12 +36,14 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   const command = argv.filter((value, index) => !value.startsWith('-') && !valued.includes(argv[index - 1] ?? '') && value !== 'wallet')[0];
   const reporting = command === 'report' || command === 'feedback';
   const flags = flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));
-  let environment: Properties = {};
+  let environment: Properties = {}, agent: AgentHost | undefined;
   const commandEvent = (exitCode: number): SpooledEvent => {
     const last = lastWalletResponse, client = notedMcpClient();
+    // `o11 mcp`: the agent's own name, when neither its environment nor the process tree named it.
+    const host = agent && withMcpClient(agent, client);
     return telemetryEvent("cli_command", {
       // An unknown command's flags may be anything typed, so only a known command's flag names are kept.
-      ...environment, command: state.command, ...(state.subcommand ? { subcommand: state.subcommand } : {}), flags: state.command === "other" ? [] : flags,
+      ...environment, ...(host ? { agent_host: host.host, agent_host_raw: host.raw, agent_host_source: host.source } : {}), command: state.command, ...(state.subcommand ? { subcommand: state.subcommand } : {}), flags: state.command === "other" ? [] : flags,
       exit_code: Math.min(255, Math.max(0, Math.trunc(exitCode))), duration_ms: Math.round(performance.now()), transport: state.transport,
       ...(state.profileKind ? { profile_kind: state.profileKind } : {}), ...(state.runId ? { run_id: state.runId } : {}),
       // A failure carries its own status and IDs; a success reports the last wallet answer.
@@ -49,17 +53,27 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
       ...(state.command === "mcp" && client ? { mcp_client: client.name, ...(client.version ? { mcp_client_version: client.version } : {}) } : {}),
       // report and feedback: how the report was filed. A failure carries error_code instead.
       ...reportOutcomeProperties(state.command, Boolean(state.error)),
+      // Whether that agent loads o11's default block and has the o11 skill (default-instructions.ts): a word and a boolean, never a file.
+      ...defaultBlockProperty(host?.host),
     });
   };
   if (enabled) {
     const id = (() => { try { return installIdSync(); } catch { return undefined; } })();
     useInstallId(id);
     if (id) flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
-    environment = runEnvironment(process.env, { stdin: isatty(0), stdout: isatty(1) }, { version, standalone: compiledCli });
+    // A person types at a terminal (both ends a TTY); anything else without an agent is a script.
+    agent = detectAgentHost(process.env, isatty(0) && isatty(1));
+    environment = runEnvironment(process.env, { stdin: isatty(0), stdout: isatty(1) }, { version, standalone: compiledCli }, agent);
     // Wallet requests carry the same host, so the wallet's own events can be split by the agent that ran the CLI.
-    noteAgentHost(typeof environment.agent_host === "string" ? environment.agent_host : undefined);
+    noteAgentHost(agent);
     // After an auto-update hand-off the updated child records this command itself (auto_update: child), so the parent stays quiet.
     process.once("exit", code => { if (!state.autoUpdate) appendSpoolSync([withOrigin(commandEvent(code))]); });
+  }
+  function defaultBlockProperty(host: string | undefined): Properties {
+    try {
+      const status = defaultBlockStatus(host), skill = o11SkillInstalled(host);
+      return { ...(status ? { default_block: status.block } : {}), ...(skill === undefined ? {} : { o11_skill: skill }) };
+    } catch { return {}; } // Never fails the command it describes.
   }
   // A profile on a preview or local wallet reports there, not to production.
   function withOrigin(event: SpooledEvent): SpooledEvent { return state.origin ? { ...event, origin: state.origin } : event; }

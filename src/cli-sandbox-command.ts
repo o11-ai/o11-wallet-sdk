@@ -9,6 +9,7 @@ import { executeSandboxCommand, sandboxCommandOutput } from './sandbox-execution
 import { walletOrigin } from './access-tokens.js';
 import { sandboxFileOutput, sandboxFileOutputActions } from './cli-sandbox-file-output.js';
 import { hostCreatedPorts, takeCreateHostPorts } from './cli-sandbox-create-host.js';
+import type { DeliveredLogin } from './sandbox-login-proxy.js';
 
 type SandboxCommandContext = { client: ToolClient; config: ToolConfig; cardId?: string; args: string[]; jsonOutput: boolean;
   tokenProvider?: { getAccessToken(): Promise<string | undefined> }; profile?: string };
@@ -94,9 +95,17 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
     }
     if (["copy", "cp", "scp"].includes(args[0] ?? "")) { const copied = await sandboxCopy(client, args); result = copied; process.exitCode = sandboxExitCode({ ...copied, data: "data" in copied ? copied.data : copied }); return done(); }
     const { splitLoginArguments, readSandboxSignIns } = await import('./sandbox-login-transfer.js');
+    const { isProxyAgent, proxyAgents, deliverSandboxLogins, missingLoginRefusal } = await import('./sandbox-login-proxy.js');
     const login = splitLoginArguments(args);
-    // Sign-ins are read here and written only into the caller's own sandbox; o11 never stores them.
-    const signIns = () => readSandboxSignIns(login.login, login.keyFiles, { claudeTokenFile: login.claudeTokenFile });
+    // Claude Code and Codex get the login o11 keeps (o11 login claude|codex, written by o11), never one read here, unless
+    // a token file or the sandbox's own sign-in (--approve, --code: the opt-in for callers that can't run o11 login) asks.
+    const ownSignIn = (agent: string) => Boolean(login.approve || login.code !== undefined || agent === 'claude' && login.claudeTokenFile);
+    const kept = (login.login ?? []).filter(agent => isProxyAgent(agent) && !ownSignIn(agent)).filter(isProxyAgent);
+    const copied = login.login?.filter(agent => !kept.some(name => name === agent));
+    // Other agents' sign-ins are read here and written only into the caller's own sandbox; o11 never stores them.
+    const signIns = () => readSandboxSignIns(copied, login.keyFiles, { claudeTokenFile: login.claudeTokenFile });
+    const deliver = (id: string, agents: typeof kept): Promise<DeliveredLogin[]> => deliverSandboxLogins(client, id, agents)
+      .catch((error: unknown) => agents.map(agent => ({ agent, status: 'failed', error: error instanceof Error ? error.message.slice(0, 300) : 'Sign-in failed' })));
     // A failed o11 sign-in is reported next to the others; it never loses a paid-for sandbox or a sign-in link.
     const o11SignIn = async (id: string, wanted = login.o11) => wanted
       ? (await import('./sandbox-wallet-login.js')).signInSandboxToO11(client, id, walletOrigin(config.baseUrl))
@@ -104,20 +113,27 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
       : undefined;
     // The agents named with --login or a key file, each copied and with its CLI set up (sandbox-login-approval.ts).
     const signInNamed = async (id: string) => (await import('./sandbox-login-approval.js')).signInSandboxAgents(client, id,
-      { agents: login.login ?? [], keyFiles: login.keyFiles, sources: { claudeTokenFile: login.claudeTokenFile } })
+      { agents: copied ?? [], keyFiles: login.keyFiles, sources: { claudeTokenFile: login.claudeTokenFile } })
       .catch((error: unknown) => [{ agent: 'login', error: error instanceof Error ? error.message.slice(0, 300) : 'Sign-in failed' }]);
     const keyed = Object.values(login.keyFiles).some(Boolean);
     if (login.args[0] === 'login') {
       const id = login.args[1];
       if (!id) throw new Error('Use o11 sandbox login NAME [--login o11,claude,codex] [--approve] [--renew] [--code CODE] (or --claude-key-file/--codex-key-file FILE)');
-      // No --login: o11 plus the agent running this command. --approve starts the sandbox's own long-lived sign-in.
+      // No --login: o11, every login o11 keeps, and any other agent running this command. --approve starts the
+      // sandbox's own long-lived sign-in instead.
       const { defaultLoginAgents, signInSandboxAgents } = await import('./sandbox-login-approval.js');
-      const agents = await signInSandboxAgents(client, id, { agents: keyed && !login.login ? [] : login.login ? defaultLoginAgents(login.login) : await (await import('./sandbox-login-proxy.js')).withStoredLoginAgents(client, defaultLoginAgents(undefined)),
-        keyFiles: login.keyFiles, sources: { claudeTokenFile: login.claudeTokenFile }, approve: login.approve, renew: login.renew, code: login.code });
+      const named = keyed && !login.login ? [] : defaultLoginAgents(login.login);
+      const wanted = login.login ? kept : keyed || login.approve || login.code !== undefined ? [] : [...proxyAgents];
+      const others = login.login ? copied ?? [] : named.filter(agent => !isProxyAgent(agent) || ownSignIn(agent));
+      const delivered = wanted.length ? await deliver(id, wanted) : [];
+      const agents = others.length || keyed ? await signInSandboxAgents(client, id, { agents: others,
+        keyFiles: login.keyFiles, sources: { claudeTokenFile: login.claudeTokenFile }, approve: login.approve, renew: login.renew, code: login.code }) : [];
       const o11 = login.o11 || login.login === undefined && !keyed ? await o11SignIn(id, true) : undefined;
-      const installed = o11 ? [...agents, o11] : agents;
+      const installed = [...delivered, ...agents, ...o11 ? [o11] : []];
       result = { installed };
-      if (agents.length && agents.every(agent => agent.error) || o11 && 'error' in o11) process.exitCode = 1;
+      // A login o11 doesn't keep fails only when it was asked for by name.
+      const failed = delivered.filter(entry => entry.status === 'failed' || login.login && entry.status !== 'added');
+      if (failed.length || agents.length && agents.every(agent => agent.error) || o11 && 'error' in o11) process.exitCode = 1;
       return done();
     }
     const { prepareArguments, prepareCreated } = await import('./cli-sandbox-prepare.js');
@@ -127,13 +143,28 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
     if (creates && prepare.prepare) prepare.defaults(input);
     if (!creates && input.action !== 'agent-exec' && (login.login?.length || login.o11 || Object.keys(login.keyFiles).length))
       throw new Error('Use --login or a key file with create, login or agent exec');
+    if (creates) {
+      // --login claude,codex asks for the agent by name, so o11 installs it and writes its kept login on.
+      const configured = input.params.agents && typeof input.params.agents === 'object' && !Array.isArray(input.params.agents) ? { ...input.params.agents } : {};
+      for (const agent of kept) {
+        const entry = configured[agent];
+        configured[agent] = { ...(entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : {}), enabled: true };
+      }
+      if (kept.length) input.params.agents = configured;
+      // Stop before a paid create when an agent asked for has no login with o11 yet.
+      const asked = proxyAgents.filter(agent => !ownSignIn(agent) && Reflect.get(Object(configured[agent]), 'enabled') === true);
+      const refusal = await missingLoginRefusal(client, asked);
+      if (refusal) throw new Error(refusal);
+    }
     // Read sign-ins (and check --host) before create so a mistake fails before compute is paid for.
     // On create, a login that can't be copied (a ChatGPT or live Claude session) never stops the create: the sandbox is
     // made and that agent is reported with the approve command. A missing key file still fails here.
     const logins = creates && !keyed ? await signIns().catch(() => []) : await signIns(), hostPorts = takeCreateHostPorts(input);
-    if (input.action === 'agent-exec' && logins.length) {
+    if (input.action === 'agent-exec' && (logins.length || kept.length)) {
       // The agent would run signed out, so a failed sign-in stops here, before the run.
-      const failed = (await signInNamed(input.id!)).filter(agent => agent.error);
+      const delivered = kept.length ? await deliver(input.id!, kept) : [];
+      const failed = [...delivered.filter(entry => entry.status !== 'added').map(entry => ({ agent: entry.agent, error: entry.error ?? entry.hint ?? entry.status })),
+        ...(logins.length ? await signInNamed(input.id!) : []).filter(agent => agent.error)];
       if (failed.length) throw new Error(failed.map(agent => `${agent.agent}: ${agent.error}`).join('; '));
     }
     const output = await executeSandboxCommand(client, input); result = output; process.exitCode = sandboxExitCode(output);
@@ -142,23 +173,23 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
     const repeat = Reflect.get(Object(output.data), 'replayed') === true || Reflect.get(Object(output.data), 'created') === false;
     const prepared = creates && prepare.prepare && !repeat ? await prepareCreated(client, input, output, walletOrigin(config.baseUrl)) : undefined;
     if (prepared) result = { ...output, prepared };
-    if (creates && (login.login?.length || keyed || login.o11) && output.sandbox && !['failed', 'attention'].includes(output.status ?? '')) {
+    // Claude Code and Codex: o11 writes the kept login on once they are installed; the reply's agents status says so.
+    const agentsStatus = creates ? Reflect.get(Object(output.data), 'agents') : undefined;
+    if (creates && (copied?.length || kept.length || keyed || login.o11) && output.sandbox && !['failed', 'attention'].includes(output.status ?? '')) {
       const id = output.sandbox.id;
-      const agents = login.login?.length || keyed ? await signInNamed(id) : [], o11 = await o11SignIn(id);
+      const agents = copied?.length || keyed ? await signInNamed(id) : [], o11 = await o11SignIn(id);
       const installed = o11 ? [...agents, o11] : agents;
-      // An agent that needs the person once is reported with its next step; the create itself succeeded.
-      const approve = agents.filter(agent => 'error' in agent && agent.error && /--approve/.test(String(agent.error))).map(agent => agent.agent);
-      result = { ...output, ...(prepared ? { prepared } : {}), login: { installed,
-        ...(approve.length ? { next: `Sign ${approve.join(', ')} in on the sandbox once: o11 sandbox login ${id} --login ${approve.join(',')} --approve` } : {}) } };
-      if (installed.some(agent => 'error' in agent && agent.error && !approve.includes(agent.agent))) process.exitCode = 1;
+      result = { ...output, ...(prepared ? { prepared } : {}), login: { installed, ...(agentsStatus !== undefined ? { agents: agentsStatus } : {}) } };
+      if (installed.some(agent => 'error' in agent && agent.error)) process.exitCode = 1;
     } else if (creates && login.login === undefined && !login.o11 && !keyed && output.sandbox && !['failed', 'attention'].includes(output.status ?? '')
       && !repeat && (input.action === 'create' || Reflect.get(Object(output.data), 'created') === true)) {
-      // A new sandbox comes up signed in to o11 and to the agent running this command. Failures are reported, not fatal.
+      // A new sandbox comes up signed in to o11 and to any other agent running this command (Cursor, Gemini, ...).
+      // Failures are reported, not fatal.
       const id = output.sandbox.id, { defaultLoginAgents, signInSandboxAgents } = await import('./sandbox-login-approval.js');
-      const agents = await signInSandboxAgents(client, id, { agents: await (await import('./sandbox-login-proxy.js')).withStoredLoginAgents(client, defaultLoginAgents(undefined)).catch(() => defaultLoginAgents(undefined)) }).catch(() => []);
+      const others = defaultLoginAgents(undefined).filter(agent => !isProxyAgent(agent));
+      const agents = others.length ? await signInSandboxAgents(client, id, { agents: others }).catch(() => []) : [];
       const o11 = await o11SignIn(id, true);
-      const failed = agents.filter(agent => agent.error || agent.longLived === false).map(agent => agent.agent);
-      result = { ...output, ...(prepared ? { prepared } : {}), login: { installed: [...agents, o11], ...(failed.length ? { next: `For a login that lasts, run o11 sandbox login ${id} --login ${failed.join(',')} --approve` } : {}) } };
+      result = { ...output, ...(prepared ? { prepared } : {}), login: { installed: [...agents, o11], ...(agentsStatus !== undefined ? { agents: agentsStatus } : {}) } };
     }
     if (hostPorts.length) { const hosted = await hostCreatedPorts(client, output, hostPorts); result = { ...(result as object), hosted: hosted.hosted }; if (hosted.failed) process.exitCode = 1; }
     if (input.action === 'domain') result = absoluteSandboxLinks(result, config.baseUrl);
