@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.85
+
+**Added**
+- `o11 sandbox create --template ostack --full-size` starts the full 8 vCPU / 8 GB ostack sandbox even when the wallet is low. When o11 starts a smaller ostack sandbox for a wallet under $2 (off until the wallet turns it on), the reply's `funding.smallFirst.note` says why and how to get the full size, and ostack setup passes that note to the person.
+
 ## 0.1.84
 
 **Added**

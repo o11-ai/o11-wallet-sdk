@@ -13,6 +13,8 @@ export const sandboxUsage = `o11 sandbox <command> [NAME|ID] [options]
     --keep-running                On o11's account, E2B and Boat: renew from your wallet until you stop or delete it,
                                   or the wallet can't pay. E2B pauses and resumes it before its 24-hour cap (a few seconds).
                                   Set only at create. Not with --connection: use --ttl (and --auto-pause on E2B). info and usage show keepRunning
+    --full-size                   With --template ostack on o11's account: always start the full 8 vCPU / 8 GB build,
+                                  even when a low balance would start the small one. Refused if the wallet can't cover it
   E2B create options:
     --template NAME               Template to start from (default desktop, or base with --no-prepare). List them with templates
     --from SNAPSHOT_ID            Start from one of your E2B snapshots
