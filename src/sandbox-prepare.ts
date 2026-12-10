@@ -1,24 +1,45 @@
 import type { SandboxInput, SandboxResult } from './contracts/sandboxes.js';
 import { executeSandboxCommand, sandboxCommandOutput } from './sandbox-execution.js';
 import { o11InstallScript } from './ostack/src/index.js';
+import { agentReleasePins, pinnedAgentInstallSteps, type PinnedAgent } from './contracts/agent-release-pins.js';
 
 /**
  * Makes a new sandbox ready for an agent to work in, through o11's own exec: the wallet's current o11 CLI (with
- * ostack), the coding-agent CLIs at their latest releases, Chrome and a running cron. Boat's image and E2B's desktop
+ * ostack), the coding-agent CLIs, Chrome and a running cron. Claude Code and Codex come from the release files and
+ * checksums o11 pins (@o11/tool-contracts/agent-release-pins, the same install the wallet's agent setup runs), never
+ * from a vendor's install.sh or npm; the other CLIs are at their latest releases. Boat's image and E2B's desktop
  * template already ship Chrome, claude and codex; this installs what an image lacks, upgrades what is older than the
- * latest release and leaves current tools alone, so a second run takes a few seconds. Every item is best effort: a tool that can't be installed is reported as missing and never fails
+ * version o11 installs and leaves current tools alone, so a second run takes a few seconds. Every item is best effort: a tool that can't be installed is reported as missing and never fails
  * the create. Sign-ins are separate (sandbox-login-transfer.ts, sandbox-wallet-login.ts).
  */
 type SandboxClient = { sandbox(input: SandboxInput): Promise<SandboxResult> };
 export const preparedAgents = ['claude', 'codex', 'cursor-agent', 'gemini', 'opencode'] as const;
-/** Each coding agent's version on the sandbox and the latest published one (null when the lookup failed). */
+/**
+ * Each coding agent's version on the sandbox and the version o11 installs: the pinned release for claude and codex, the
+ * latest published one for the others (null when that lookup failed).
+ */
 export type PreparedAgent = { version: string | null; latest: string | null; current: boolean };
-/** missing: not on the sandbox. outdated: older than the latest release after its upgrade was tried (see ~/.cache/o11-prepare). */
+/** missing: not on the sandbox. outdated: older than `latest` after its upgrade was tried (see ~/.cache/o11-prepare). */
 export type SandboxPrepared = { o11: string | null; ostack: string | null; agents: Record<string, PreparedAgent>; chrome: string | null;
   cron: boolean; desktop: boolean; missing: string[]; outdated: string[]; seconds: number };
 /** The client waits 600s. Installs stop at `installSeconds`; cron and the report finish by `totalSeconds`. */
 const prepareWaitMs = 600_000;
 export const prepareBudget = { installSeconds: 400, totalSeconds: 560 } as const;
+const pinnedAgents = ['claude', 'codex'] as const satisfies readonly PinnedAgent[];
+
+/**
+ * Writes the pinned install for one agent to the log folder and runs it when the agent is missing or older than the pin.
+ * A newer copy is left alone, so a CLI released before a re-pin never downgrades what the wallet's setup installed.
+ */
+function pinnedInstall(agent: PinnedAgent) {
+  const marker = `O11_PINNED_${agent.toUpperCase()}`;
+  return [
+    `cat > "$log/${agent}-pinned.sh" <<'${marker}'`,
+    'set -eu', 'o11_bootstrap_tmp="$(mktemp -d)"', 'trap \'rm -rf -- "$o11_bootstrap_tmp"\' EXIT',
+    ...pinnedAgentInstallSteps(agent), marker,
+    `due ${agent} && cap 300 sh "$log/${agent}-pinned.sh" >"$log/${agent}.log" 2>&1 & pids="$pids $!"`,
+  ];
+}
 
 /**
  * One shell script: installs run in parallel, each capped, then the report lines `key=value`. Never exits non-zero.
@@ -53,22 +74,24 @@ export function sandboxPrepareScript(origin: string) {
     '  { fetch || { cap 120 $S env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 update -q && fetch; }; } && apt install -y -q --no-install-recommends $pk',
     '  rm -f "$log/chrome.deb"',
     ') >"$log/system.log" 2>&1 & pids="$pids $!"',
-    // Coding-agent CLIs at their latest releases: npm's latest tag for claude, codex, gemini and opencode, and the
-    // version cursor.com's installer pins. A missing or older one is installed into ~/.local, ahead of the image's copy
-    // on PATH; a current one is left alone. Each install is capped, and one that fails is reported, never fatal.
+    // Coding-agent CLIs: claude and codex at o11's pinned releases, gemini and opencode at npm's latest tag, cursor-agent
+    // at the version cursor.com's installer names. A missing or older one is installed into ~/.local, ahead of the
+    // image's copy on PATH; a current one is left alone. Each install is capped, and one that fails is reported, never fatal.
     'ver() { cap 10 "$1" --version 2>/dev/null | grep -oE "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?" | head -n 1; }',
     'older() { [ -z "$1" ] || { [ -n "$2" ] && [ "$1" != "$2" ] && [ "$(printf "%s\\n%s\\n" "$1" "$2" | sort -V | head -n 1)" = "$1" ]; }; }',
     'lat() { cat "$log/latest.$1" 2>/dev/null; }',
     'due() { older "$(ver "$1")" "$(lat "$1")"; }',
     'npmlatest() { curl -fsSL --proto \'=https\' --max-time 30 "https://registry.npmjs.org/$2/latest" | python3 -I -c \'import json,sys;print(json.load(sys.stdin).get("version",""))\' > "$log/latest.$1" 2>/dev/null; }',
+    ...pinnedAgents.map(agent => `printf '%s\\n' '${agentReleasePins[agent].version}' > "$log/latest.${agent}"`),
+    // The pinned installs need no lookup, so they start first.
+    ...pinnedAgents.flatMap(pinnedInstall),
     // Only these lookups are awaited here; the o11 and system jobs keep running.
-    '( npmlatest claude @anthropic-ai/claude-code & npmlatest codex @openai/codex & npmlatest gemini @google/gemini-cli & npmlatest opencode opencode-ai &',
+    '( npmlatest gemini @google/gemini-cli & npmlatest opencode opencode-ai &',
     '  curl -fsSL --proto \'=https\' --max-time 30 https://cursor.com/install -o "$log/cursor.sh" && grep -oE "downloads\\.cursor\\.com/lab/[^/]+" "$log/cursor.sh" | head -n 1 | sed "s#.*/##" > "$log/latest.cursor-agent"',
     '  wait ) & lookups=$!',
     'wait "$lookups"',
-    'due claude && curlsh https://claude.ai/install.sh claude latest >"$log/claude.log" 2>&1 & pids="$pids $!"',
     'due cursor-agent && [ -s "$log/cursor.sh" ] && cap 240 bash "$log/cursor.sh" >"$log/cursor.log" 2>&1 & pids="$pids $!"',
-    // codex, gemini and opencode come from npm; an image without Node gets the current Node 22 in ~/.local, checked against its SHA-256.
+    // gemini and opencode come from npm; an image without Node gets the current Node 22 in ~/.local, checked against its SHA-256.
     '( if ! has npm; then case "$(uname -m)" in x86_64) a=x64 ;; aarch64|arm64) a=arm64 ;; *) a="" ;; esac',
     '    n="https://nodejs.org/dist/latest-v22.x"; f="$(curl -fsSL --proto \'=https\' --max-time 30 "$n/SHASUMS256.txt" | grep -E " node-v[0-9.]+-linux-$a\\.tar\\.xz$" || true)"',
     '    if [ -n "$a" ] && [ -n "$f" ] && curl -fsSL --proto \'=https\' --max-time 180 "$n/${f##* }" -o "$log/node.tar.xz" && [ "${f%% *}" = "$(sha256sum "$log/node.tar.xz" | cut -d" " -f1)" ]; then',
@@ -76,9 +99,8 @@ export function sandboxPrepareScript(origin: string) {
     '      for b in node npm npx; do ln -sf "$HOME/.local/lib/node/bin/$b" "$HOME/.local/bin/$b"; done',
     '    fi; rm -f "$log/node.tar.xz"',
     '  fi',
-    // A CLI's own updater first (it knows how it was installed: E2B ships a standalone codex), then npm, which
-    // --force lets replace a launcher another installer left in ~/.local/bin. Every step stops at the deadline.
-    '  due codex && { has codex && cap 240 codex update </dev/null; due codex && npmi --force @openai/codex@latest; } >"$log/codex.log" 2>&1 &',
+    // A CLI's own updater first (it knows how it was installed), then npm, which --force lets replace a launcher another
+    // installer left in ~/.local/bin. Every step stops at the deadline.
     '  due gemini && npmi --force @google/gemini-cli@latest >"$log/gemini.log" 2>&1 &',
     '  due opencode && { has opencode && cap 240 opencode upgrade </dev/null; due opencode && { npmi --force opencode-ai@latest || curlsh https://opencode.ai/install opencode; }; } >"$log/opencode.log" 2>&1 &',
     '  wait',

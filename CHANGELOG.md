@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.86
+
+**Changed**
+- `o11 sandbox create` and `get-or-create` install Claude Code and Codex at the versions o11 pins (Claude Code 2.1.341, Codex 0.176.0), from the vendors' versioned release files checked against their published SHA-256, the same install the wallet's agent setup runs. They no longer upgrade either one through install.sh, `codex update` or npm. A copy older than the pin is upgraded, a newer one is left alone, and the report's `latest` for claude and codex is the pinned version.
+
 ## 0.1.85
 
 **Added**
