@@ -8,6 +8,7 @@ import { classifyError, commandName, flagNames, loginFailureProperties, loginFai
 import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
 import { compiledCli } from "./cli-update.js";
 import { reportOutcomeProperties } from "./cli-report-telemetry.js";
+import { sandboxOutcomeProperties } from "./cli-sandbox-telemetry.js";
 import { defaultBlockStatus, o11SkillInstalled } from "./default-instructions.js";
 import { detectAgentHost, withMcpClient, type AgentHost } from "./agent-host.js";
 import type { LoginAuth } from "./browser-login.js";
@@ -53,6 +54,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
       ...(state.command === "mcp" && client ? { mcp_client: client.name, ...(client.version ? { mcp_client_version: client.version } : {}) } : {}),
       // report and feedback: how the report was filed. A failure carries error_code instead.
       ...reportOutcomeProperties(state.command, Boolean(state.error)),
+      // sandbox create: whether it stopped for sign-in, and how the install that follows a create ended.
+      ...sandboxOutcomeProperties(state.command),
       // Whether that agent loads o11's default block and has the o11 skill (default-instructions.ts): a word and a boolean, never a file.
       ...defaultBlockProperty(host?.host),
     });

@@ -11,7 +11,7 @@ const withoutId = new Set(['create', 'get-or-create', 'list', 'limits', 'help', 
   'ai-login-status', 'ai-login-save', 'ai-login-delete']);
 const booleanFlags = new Set(['detach', 'detached', 'sudo', 'no-env', 'no-snapshots', 'no-monitoring', 'fail-fast',
   'no-auto-stop', 'persistent', 'ephemeral', 'public', 'force', 'yes', 'follow', 'delete-orphan-snapshots', 'delete-snapshots', 'no-wait', 'stdin', 'close', 'resume', 'rotate',
-  'matrix', 'auto-pause', 'auto-resume', 'no-internet', 'recursive', 'keep-running', 'full-size', 'approve', 'renew', 'no-prepare', 'prepare', 'all', 'keep', 'localhost', 'overwrite', 'fast', 'new', 'in-place', 'strict', 'background', 'non-persistent']);
+  'matrix', 'auto-pause', 'auto-resume', 'no-internet', 'recursive', 'keep-running', 'full-size', 'approve', 'renew', 'no-prepare', 'prepare', 'sign-in-later', 'all', 'keep', 'localhost', 'overwrite', 'fast', 'new', 'in-place', 'strict', 'background', 'non-persistent']);
 /** IDs, names and paths stay text even when they look like numbers (--command-id 5815). */
 const textFlags = new Set(['connection', 'cursor', 'from-sandbox', 'name', 'username', 'groupname', 'path', 'cwd', 'workdir', 'share-code', 'snapshot', 'template', 'mask-request-host',
   // File text and command input stay as typed: --content 123 writes the three characters 123.

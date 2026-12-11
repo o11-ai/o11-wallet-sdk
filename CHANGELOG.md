@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.87
+
+**Changed**
+- `o11 sandbox create` and `get-or-create` sign in first. When o11 keeps no login for the agent running the command (Claude Code or Codex), the command starts `o11 login` itself, prints one link for the person to approve and the two commands to run after, and creates nothing. In a terminal it waits for the approval and then creates. `--sign-in-later` skips this and signs in on the sandbox; `--agents none` creates a sandbox with no agents.
+- `--size small` and `--size medium` work without `--provider`. On E2B o11 picks the smallest image with that much memory and says which. `large` and `xl` are refused with E2B's largest machine (8 vCPU, 8 GB) named.
+
+**Fixed**
+- `Preparing the sandbox failed: pending` after one failed status read. The install after create keeps reading until its deadline, and reports a still-running install apart from a failed one, with the command that reads it again.
+- A create no longer stops waiting when agent setup reports `unknown`; o11 retries that setup, and the CLI waits for it.
+
 ## 0.1.86
 
 **Changed**

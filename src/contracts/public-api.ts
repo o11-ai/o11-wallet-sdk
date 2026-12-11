@@ -248,7 +248,7 @@ export const callManyDescription = `Run up to ${maxCallsPerBatch} independent ca
 
 export const publicOperationDescriptions: Record<keyof typeof publicOperationSchemas, string> = {
   ...listingOperationDescriptions,
-  sandbox: "Create and manage E2B sandboxes through o11. Leave out provider: o11 uses E2B. Use help for command schemas and operation with requestId for recovery. A sandbox runs until its ttl (default 1800 seconds), then pauses with its state kept: resume restarts it, extend adds time, and info shows when it ends. Without a connected E2B account, the sandbox runs on o11's account and is paid from the wallet; a connected account pays E2B directly.",
+  sandbox: "Create and manage E2B sandboxes through o11. Leave out provider: o11 uses E2B. Use help for command schemas and operation with requestId for recovery. Sign in first: a create is refused until o11 keeps the person's Claude or Codex login (check { action: \"ai-login-status\" }; they run o11 login claude or o11 login codex once), so the sandbox comes up signed in to the agent; agents.signIn \"later\" skips this. For a full cloud computer (desktop, Chrome, o11, Claude Code and Codex installed) create with template \"ostack\"; with no template E2B boots its bare base image (2 vCPU, 512 MB). After create, read { action: \"agents-status\", id } until data.agents.status is ready. A sandbox runs until its ttl (default 1800 seconds), then pauses with its state kept: resume restarts it, extend adds time, and info shows when it ends. Without a connected E2B account, the sandbox runs on o11's account and is paid from the wallet; a connected account pays E2B directly.",
   ...reportOperationDescriptions,
   ...managementOperationDescriptions,
   ...accountOperationDescriptions,

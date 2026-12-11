@@ -4,7 +4,10 @@ export const sandboxUsage = `o11 sandbox <command> [NAME|ID] [options]
     --name NAME --connection ID   Name and connected provider account
     --ttl SECONDS                 Runtime limit on every provider. When it ends, E2B pauses the sandbox (memory kept)
                                   and Boat and Vercel stop it; resume brings it back, extend adds time
-    --size xs|small|medium|large|xl   1/2, 2/4, 4/8, 8/16 or 16/32 vCPU/GB on any provider
+                                  Sign-in comes first: with no Claude or Codex login kept by o11 (o11 login claude|codex),
+                                  create starts that login, prints the link for the person and makes nothing yet
+    --sign-in-later               Create without a kept login; sign the agents in on the sandbox yourself. --agents none: no agents
+    --size xs|small|medium|large|xl   1/2, 2/4, 4/8, 8/16 or 16/32 vCPU/GB. No --provider needed. E2B's largest is 8 vCPU / 8 GB
     --cpus N --memory-gb M [--disk-gb D]   At least this much. o11 picks the provider's smallest
                                   shape that fits, or the cheapest provider when --provider is left out
     --env KEY=VALUE --tag KEY=VALUE   Environment and tags (E2B metadata, Boat labels, Vercel tags)

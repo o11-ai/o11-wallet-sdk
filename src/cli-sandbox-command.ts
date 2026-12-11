@@ -9,13 +9,17 @@ import { executeSandboxCommand, sandboxCommandOutput } from './sandbox-execution
 import { walletOrigin } from './access-tokens.js';
 import { sandboxFileOutput, sandboxFileOutputActions } from './cli-sandbox-file-output.js';
 import { hostCreatedPorts, takeCreateHostPorts } from './cli-sandbox-create-host.js';
-import type { DeliveredLogin } from './sandbox-login-proxy.js';
+import type { DeliveredLogin, ProxyAgent } from './sandbox-login-proxy.js';
 
 type SandboxCommandContext = { client: ToolClient; config: ToolConfig; cardId?: string; args: string[]; jsonOutput: boolean;
-  tokenProvider?: { getAccessToken(): Promise<string | undefined> }; profile?: string };
+  tokenProvider?: { getAccessToken(): Promise<string | undefined> }; profile?: string;
+  /** Starts the detached `o11 login AGENT --serve` helper (cli.ts), so create can start a missing sign-in itself. */
+  spawnLoginHelper?: (args: string[]) => void;
+  /** Tests replace the sign-in create starts; the default is sandbox-sign-in-first.ts signInFirst. */
+  startSignIn?: (agent: ProxyAgent, rerun: string) => Promise<Record<string, unknown> | undefined> };
 
 /** `o11 sandbox ...`: returns what to print, and whether the command already wrote its own output. */
-export async function runSandboxCommand({ client, config, cardId, tokenProvider, args, jsonOutput, profile }: SandboxCommandContext) {
+export async function runSandboxCommand({ client, config, cardId, tokenProvider, args, jsonOutput, profile, spawnLoginHelper, startSignIn }: SandboxCommandContext) {
   let result: unknown, sandboxPrinted = false;
   const done = () => ({ result, printed: sandboxPrinted });
     // Bare `sandbox help` is the same text as --help; `help --provider X` (or --json) keeps the machine-readable contract.
@@ -95,7 +99,7 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
     }
     if (["copy", "cp", "scp"].includes(args[0] ?? "")) { const copied = await sandboxCopy(client, args); result = copied; process.exitCode = sandboxExitCode({ ...copied, data: "data" in copied ? copied.data : copied }); return done(); }
     const { splitLoginArguments, readSandboxSignIns } = await import('./sandbox-login-transfer.js');
-    const { isProxyAgent, proxyAgents, deliverSandboxLogins, missingLoginRefusal } = await import('./sandbox-login-proxy.js');
+    const { isProxyAgent, proxyAgents, deliverSandboxLogins } = await import('./sandbox-login-proxy.js');
     const login = splitLoginArguments(args);
     // Claude Code and Codex get the login o11 keeps (o11 login claude|codex, written by o11), never one read here, unless
     // a token file or the sandbox's own sign-in (--approve, --code: the opt-in for callers that can't run o11 login) asks.
@@ -137,24 +141,49 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
       return done();
     }
     const { prepareArguments, prepareCreated } = await import('./cli-sandbox-prepare.js');
-    const prepare = prepareArguments(login.args);
+    // --sign-in-later is read here, like --no-prepare: it never reaches the provider's own flags.
+    const own = login.args.includes('--') ? login.args.indexOf('--') : login.args.length;
+    const signInLater = login.args.slice(0, own).includes('--sign-in-later');
+    const prepare = prepareArguments(login.args.filter((word, index) => index >= own || word !== '--sign-in-later'));
     const input = await sandboxRequest(prepare.args);
     const creates = ['create', 'get-or-create'].includes(input.action);
     if (creates && prepare.prepare) prepare.defaults(input);
+    if (signInLater && !creates) throw new Error('Use --sign-in-later with create or get-or-create');
     if (!creates && input.action !== 'agent-exec' && (login.login?.length || login.o11 || Object.keys(login.keyFiles).length))
       throw new Error('Use --login or a key file with create, login or agent exec');
+    // Sign-in comes first: a create with no login o11 keeps starts that login and answers with the link (sandbox-sign-in-first.ts).
+    let signInBefore = async (_needed?: ProxyAgent[]): Promise<Record<string, unknown> | undefined> => undefined;
     if (creates) {
       // --login claude,codex asks for the agent by name, so o11 installs it and writes its kept login on.
-      const configured = input.params.agents && typeof input.params.agents === 'object' && !Array.isArray(input.params.agents) ? { ...input.params.agents } : {};
+      const configured: Record<string, typeof input.params[string]> = input.params.agents && typeof input.params.agents === 'object' && !Array.isArray(input.params.agents) ? { ...input.params.agents } : {};
       for (const agent of kept) {
         const entry = configured[agent];
         configured[agent] = { ...(entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : {}), enabled: true };
       }
-      if (kept.length) input.params.agents = configured;
-      // Stop before a paid create when an agent asked for has no login with o11 yet.
-      const asked = proxyAgents.filter(agent => !ownSignIn(agent) && Reflect.get(Object(configured[agent]), 'enabled') === true);
-      const refusal = await missingLoginRefusal(client, asked);
-      if (refusal) throw new Error(refusal);
+      // --sign-in-later, a key file or a token file: the caller signs the sandbox in itself, so no kept login is asked for.
+      const later = signInLater || keyed || Boolean(login.claudeTokenFile);
+      if (later) configured.signIn = 'later';
+      if (kept.length || later) input.params.agents = configured;
+      const { detectOrchestratorAgents } = await import('./sandbox-login-transfer.js');
+      const { loginsNeededFirst, signInFirst } = await import('./sandbox-sign-in-first.js');
+      const on = (agent: string) => Reflect.get(Object(configured[agent]), 'enabled');
+      const enabled = proxyAgents.filter(agent => on(agent) !== false);
+      const wanted = { asked: proxyAgents.filter(agent => !ownSignIn(agent) && on(agent) === true), enabled,
+        host: detectOrchestratorAgents().filter(isProxyAgent).filter(agent => enabled.includes(agent)) };
+      const rerun = `o11 sandbox ${args.map(word => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`).join(' ')}`;
+      signInBefore = async (needed?: ProxyAgent[]) => {
+        if (later) return undefined;
+        for (const agent of needed ?? await loginsNeededFirst(client, wanted)) {
+          const stop = startSignIn ? await startSignIn(agent, rerun) : await signInFirst(agent, { client, sources: { profile },
+            spawnHelper: helperArgs => spawnLoginHelper?.(helperArgs), // An agent can run this under a terminal of its own; it must get the link back at once, never wait on an approval.
+            interactive: Boolean(process.stdin.isTTY && process.stderr.isTTY) && !jsonOutput && !detectOrchestratorAgents().length }, rerun);
+          if (stop) return stop;
+        }
+        return undefined;
+      };
+      // Stop before a paid create. get-or-create may only read an existing sandbox, so the wallet decides there (below).
+      const stop = input.action === 'create' ? await signInBefore() : undefined;
+      if (stop) { (await import('./cli-sandbox-telemetry.js')).noteSandboxOutcome('sign_in_first'); result = stop; process.exitCode = 1; return done(); }
     }
     // Read sign-ins (and check --host) before create so a mistake fails before compute is paid for.
     // On create, a login that can't be copied (a ChatGPT or live Claude session) never stops the create: the sandbox is
@@ -167,12 +196,23 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
         ...(logins.length ? await signInNamed(input.id!) : []).filter(agent => agent.error)];
       if (failed.length) throw new Error(failed.map(agent => `${agent.agent}: ${agent.error}`).join('; '));
     }
-    const output = await executeSandboxCommand(client, input); result = output; process.exitCode = sandboxExitCode(output);
+    let output: Awaited<ReturnType<typeof executeSandboxCommand>>;
+    try { output = await executeSandboxCommand(client, input); }
+    catch (error) {
+      // The wallet refused for want of a login (get-or-create, or a login that ended since the check): start it, then try once more.
+      const { signInFirstPrefix } = await import('./sandbox-sign-in-first.js');
+      if (!creates || !(error instanceof Error) || !error.message.includes(signInFirstPrefix)) throw error;
+      const host = (await import('./sandbox-login-transfer.js')).detectOrchestratorAgents().filter(isProxyAgent);
+      const stop = await signInBefore(host.length ? host.slice(0, 1) : undefined);
+      if (stop) { (await import('./cli-sandbox-telemetry.js')).noteSandboxOutcome('sign_in_first'); result = stop; process.exitCode = 1; return done(); }
+      output = await executeSandboxCommand(client, input);
+    }
+    result = output; process.exitCode = sandboxExitCode(output);
     // Every new sandbox gets the current o11, the coding-agent CLIs, Chrome and cron before any sign-in (--no-prepare skips it).
     // A replayed request ID or an existing get-or-create sandbox was prepared the first time; preparing again would block it.
     const repeat = Reflect.get(Object(output.data), 'replayed') === true || Reflect.get(Object(output.data), 'created') === false;
     const prepared = creates && prepare.prepare && !repeat ? await prepareCreated(client, input, output, walletOrigin(config.baseUrl)) : undefined;
-    if (prepared) result = { ...output, prepared };
+    if (prepared) { result = { ...output, prepared }; (await import('./cli-sandbox-telemetry.js')).notePrepared(prepared); }
     // Claude Code and Codex: o11 writes the kept login on once they are installed; the reply's agents status says so.
     const agentsStatus = creates ? Reflect.get(Object(output.data), 'agents') : undefined;
     if (creates && (copied?.length || kept.length || keyed || login.o11) && output.sandbox && !['failed', 'attention'].includes(output.status ?? '')) {

@@ -147,14 +147,32 @@ export function parsePrepared(stdout: string, seconds: number): SandboxPrepared 
   return { ...prepared, missing, outdated, seconds };
 }
 
-/** Runs the preparation on a running sandbox. Returns the report; on a failed exec, the error instead of throwing. */
-export async function prepareSandbox(client: SandboxClient, id: string, origin: string): Promise<SandboxPrepared | { error: string; seconds: number }> {
+/** The prepare command was still running, or its result could not be read, when the wait ended. `next` reads it later. */
+export type SandboxPrepareRunning = { status: 'running'; commandId?: string; seconds: number; next: string; lastError?: string };
+
+/**
+ * Runs the preparation on a running sandbox. Three endings: the report; `error` when the command finished without a
+ * report or failed; `status: 'running'` when it had not finished, or could not be read, by the deadline. Never throws.
+ */
+export async function prepareSandbox(client: SandboxClient, id: string, origin: string, options: {
+  timeoutMs?: number; signal?: AbortSignal; delay?: (milliseconds: number) => Promise<void>;
+} = {}): Promise<SandboxPrepared | SandboxPrepareRunning | { error: string; seconds: number }> {
   const started = Date.now(), seconds = () => Math.round((Date.now() - started) / 1000);
   try {
-    const result = await executeSandboxCommand(client, { action: 'exec', id, params: { command: sandboxPrepareScript(origin) } }, { timeoutMs: prepareWaitMs });
+    const result = await executeSandboxCommand(client, { action: 'exec', id, params: { command: sandboxPrepareScript(origin) } }, { timeoutMs: prepareWaitMs, ...options });
     const { stdout, stderr } = sandboxCommandOutput(result);
-    if (!stdout.includes('o11=')) return { error: `Preparing the sandbox failed: ${(stderr || stdout).trim().slice(-300) || result.status}`, seconds: seconds() };
-    return parsePrepared(stdout, seconds());
+    if (stdout.includes('o11=')) return parsePrepared(stdout, seconds());
+    const data = result.data && typeof result.data === 'object' && !Array.isArray(result.data) ? result.data as Record<string, unknown> : {};
+    const commandId = typeof data.commandId === 'string' ? data.commandId : undefined;
+    const lastError = typeof data.lastError === 'string' ? data.lastError : undefined;
+    const output = (stderr || stdout).trim().slice(-300);
+    // Finished, but its output could not be read: the report may be there, so point at the output instead of failing.
+    const unread = result.status === 'completed' && lastError !== undefined && !output;
+    if (result.status === 'pending' || unread) return { status: 'running', ...(commandId ? { commandId } : {}), seconds: seconds(),
+      next: commandId ? `o11 sandbox ${unread ? 'logs' : 'command-status'} ${id} --command-id ${commandId}` : `o11 sandbox processes ${id}`, ...(lastError ? { lastError } : {}) };
+    const exit = typeof data.exitCode === 'number' ? `exit code ${data.exitCode}, no report` : undefined;
+    const state = typeof data.error === 'string' ? data.error : typeof data.status === 'string' ? `the command ended as ${data.status}` : undefined;
+    return { error: `Preparing the sandbox failed: ${output || exit || state || 'the command returned no report'}`, seconds: seconds() };
   } catch (error) {
     return { error: error instanceof Error ? error.message.slice(0, 300) : 'Preparing the sandbox failed', seconds: seconds() };
   }

@@ -608,7 +608,9 @@ try {
     let sandboxPrinted = false;
     switch (command) {
       case "sandbox": {
-        ({ result, printed: sandboxPrinted } = await runSandboxCommand({ client, config, cardId, tokenProvider, args, jsonOutput, profile }));
+        const spawnLoginHelper = (helperArgs: string[]) => Bun.spawn([...recoveryInvocation, ...(profile ? ['--profile', profile] : []), 'login', ...helperArgs],
+          { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true, env: { ...process.env, O11_CLI_UPDATE_REEXEC: process.env.O11_CLI_UPDATE_REEXEC ?? 'helper' } }).unref();
+        ({ result, printed: sandboxPrinted } = await runSandboxCommand({ client, config, cardId, tokenProvider, args, jsonOutput, profile, spawnLoginHelper }));
         break;
       }
       case 'setup': {
