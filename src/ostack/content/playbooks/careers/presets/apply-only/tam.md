@@ -1,0 +1,1 @@
+Keep Outbound (`gtm`) idle with zero outreach schedules (`outreach: off`). Focus 100% of daily effort on fresh 24-48h ATS postings, pruning closed jobs with `ats-check.mjs`, high-bar fit scoring (`min_fit_score` 3.5+), truthful tailored resumes/statements, fast Review Site approvals and consistent sandbox/browser applying.

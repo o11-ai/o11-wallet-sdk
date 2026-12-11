@@ -8,7 +8,6 @@ license: MIT
 category: engineering
 visuals:
   - visuals/1.webp
-access: beta
 uses:
   effects: [read, write]
 settings:

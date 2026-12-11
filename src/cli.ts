@@ -133,6 +133,14 @@ function validateArguments() {
     topUpArguments(args);
   } else if (command === 'setup') {
     if (args.length && (args.length !== 1 || !['--verify-mcp', '--skip-mcp'].includes(args[0]!))) throw new Error('Use setup [--verify-mcp]');
+  } else if (command === 'card-usage') {
+    const flags = new Map<string, string>();
+    for (let index = 0; index < args.length; index += 2) {
+      const flag = args[index], value = args[index + 1];
+      if ((flag !== '--month' && flag !== '--cursor') || !value || flags.has(flag)) throw new Error('Use o11 card-usage [--month YYYY-MM] [--cursor CURSOR]');
+      flags.set(flag, value);
+    }
+    managementOperationSchemas.card_usage.parse({ month: flags.get('--month'), cursor: flags.get('--cursor') });
   } else if (command === 'cards' || command === 'api-keys') {
     if (args.length && (args.length !== 2 || args[0] !== '--cursor' || !args[1])) throw new Error(`Use o11 ${command} [--cursor CURSOR]`);
   } else if (command === 'report-status') {
@@ -638,6 +646,8 @@ try {
       case 'update-card': { const { rest, blocked } = cardBlockFlags(args);
         result = await client.updateCard(managementOperationSchemas.update_card.parse(withCardBlocks(await jsonInput(rest), blocked))); break; }
       case 'api-keys': result = await client.apiKeys(args[1]); break;
+      case 'card-usage': { const flag = (name: string) => { const at = args.indexOf(name); return at < 0 ? undefined : args[at + 1]; };
+        result = await client.cardUsage({ month: flag('--month'), cursor: flag('--cursor') }); break; }
       case 'create-api-key': {
         const input = managementOperationSchemas.create_api_key.parse(await jsonInput(args.slice(0, -2)));
         const file = await open(args.at(-1)!, 'wx', 0o600);

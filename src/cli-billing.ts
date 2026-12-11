@@ -49,6 +49,18 @@ const actions: Record<string, Action> = {
       limitMicros: micros(values['--limit']), ...(values['--cadence'] ? { cadence: values['--cadence'] } : {}),
       ...(values['--tool'] ? { toolIds: values['--tool'] } : {}) }) },
   'resend-invite': { operation: 'resend_card_invitation', usage: 'resend-invite CARD_ID', words: ['id'] },
+  details: { operation: 'billing_details', usage: 'details [--wallet ID]', words: [], build: wallet },
+  'set-details': { operation: 'set_billing_details',
+    usage: 'set-details --name LEGAL_NAME --line1 TEXT --city CITY --country CC [--line2 TEXT] [--postal CODE] [--region TEXT] [--tax-type eu_vat|gb_vat|us_ein|... --tax-id VALUE|none] [--email EMAIL|none] [--wallet ID]',
+    words: [], build: values => ({ ...wallet(values), legalName: values['--name'],
+      address: { line1: values['--line1'], line2: values['--line2'], city: values['--city'], postalCode: values['--postal'],
+        region: values['--region'], country: values['--country'] },
+      ...(values['--tax-id'] === 'none' ? { taxId: null } : values['--tax-id'] !== undefined ? { taxId: { type: values['--tax-type'], value: values['--tax-id'] } } : {}),
+      ...(values['--email'] === 'none' ? { invoiceEmail: null } : values['--email'] !== undefined ? { invoiceEmail: values['--email'] } : {}) }) },
+  invoices: { operation: 'invoices', usage: 'invoices [--wallet ID] [--cursor CURSOR]', words: [],
+    build: values => ({ ...wallet(values), ...(values['--cursor'] ? { cursor: values['--cursor'] } : {}) }) },
+  invoice: { operation: 'invoice_link', usage: 'invoice INVOICE_ID', words: ['id'] },
+  'resend-invoice': { operation: 'resend_invoice', usage: 'resend-invoice INVOICE_ID', words: ['id'] },
   approve: { operation: 'decide_allowance_request', usage: 'approve REQUEST_ID', words: ['id'], build: values => ({ id: values.id, approve: true }) },
   deny: { operation: 'decide_allowance_request', usage: 'deny REQUEST_ID', words: ['id'], build: values => ({ id: values.id, approve: false }) },
 };
@@ -67,7 +79,7 @@ const usageError = (name?: string) => new Error(name && actions[name] ? `Use o11
 export function billingArguments(args: readonly string[]): { operation: BillingOperation; input: Record<string, unknown> } {
   const name = args[0] ?? '', action = Object.hasOwn(actions, name) ? actions[name]! : undefined;
   if (!action) throw usageError();
-  const allowed = new Set(action.usage.match(/--[a-z-]+/g)), values: Values = {}, words: string[] = [];
+  const allowed = new Set(action.usage.match(/--[a-z0-9-]+/g)), values: Values = {}, words: string[] = [];
   for (let index = 1; index < args.length; index++) {
     const arg = args[index]!;
     if (!arg.startsWith('--')) { words.push(arg); continue; }

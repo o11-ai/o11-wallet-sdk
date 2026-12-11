@@ -1,0 +1,1 @@
+Prioritize roles posted in the last 24-48 hours directly on Greenhouse, Ashby and Lever boards, YC Work at a Startup, Wellfound and Built In. Enrich roles scoring 4.0+ with Levels.fyi comp bands and Glassdoor summaries for the Review Site.

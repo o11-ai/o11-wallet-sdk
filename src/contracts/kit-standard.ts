@@ -75,6 +75,16 @@ export type KitCategory = (typeof KIT_CATEGORIES)[number];
 /** A kit visual's file type: PNG, JPEG or WebP. */
 export const KIT_IMAGE_PATH = /\.(png|jpe?g|webp)$/i;
 
+/** A kit named by another kit: bare slug ("gtm") or `{ kit: "gtm", why: "..." }`, normalized to one object. */
+export const kitLinkSchema = z.union([
+  z.string().regex(KIT_NAME, "Use a kit slug such as gtm.").transform((kit): { kit: string; why?: string } => ({ kit })),
+  z.object({
+    kit: z.string().regex(KIT_NAME, "Use a kit slug such as gtm."),
+    why: z.string().trim().min(1).max(160).optional(),
+  }).strict(),
+]);
+export type KitLink = { kit: string; why?: string };
+
 export const kitManifestSchema = z.looseObject({
   kit: z.literal(KIT_STANDARD_VERSION),
   name: z.string().regex(KIT_NAME, "Use 1-64 lowercase letters, digits and single hyphens."),
@@ -91,6 +101,10 @@ export const kitManifestSchema = z.looseObject({
     .max(6, "Show at most six visuals.").optional(),
   /** The skill an agent starts with. Defaults to the first workflow's skill, then the only skill. */
   entry: z.string().regex(KIT_NAME).optional(),
+  /** Kits installed automatically alongside this one (hard dependencies, transitive up to 3 hops). */
+  requires: z.array(kitLinkSchema).max(10).default([]),
+  /** Companion kits shown on the kit page ("Works well with"); not installed automatically. */
+  related: z.array(kitLinkSchema).max(10).default([]),
   workflows: z.array(kitWorkflowSchema).max(20).default([]),
   settings: z.array(kitSettingSchema).max(30).default([]),
   uses: kitUsesSchema.default({ tools: [], hosts: [], effects: [] }),
@@ -107,7 +121,8 @@ export type KitIssueLevel = "error" | "warning";
 export type KitIssueCode =
   | "manifest_missing" | "manifest_invalid" | "path_invalid" | "too_many_files" | "file_too_large" | "kit_too_large"
   | "binary_file" | "hidden_text" | "skill_invalid" | "skill_long" | "skill_permissions" | "workflow_skill_missing" | "entry_missing"
-  | "host_undeclared" | "has_scripts" | "no_skills" | "binary_type" | "binaries_too_large" | "visual_missing" | "no_visuals";
+  | "host_undeclared" | "has_scripts" | "no_skills" | "binary_type" | "binaries_too_large" | "visual_missing" | "no_visuals"
+  | "self_dependency" | "duplicate_dependency" | "dependency_missing" | "dependency_cycle";
 /** One finding of the checks. Errors block a submission; warnings go to the reviewer. */
 export type KitIssue = { level: KitIssueLevel; code: KitIssueCode; path: string | null; message: string };
 export type KitCheckResult = { manifest: KitManifest | null; issues: KitIssue[]; digest: string | null };

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { moneySchema } from "./money.js";
+import { billingDetailsSchema } from "./billing-details.js";
 
 /**
  * Wallets, funding, saved payment methods, auto-reload, allowances and card lifecycle for agents: everything a person can
@@ -15,12 +16,14 @@ const usdCents = z.number().int().min(500).max(100000).describe("US cents, 500 t
 const positiveMoney = moneySchema.refine(value => BigInt(value) > 0n, "Enter an amount above zero");
 const cents = (min: number) => z.number().int().min(min).max(100000);
 const paymentMethodId = z.string().regex(/^pm_\w+$/).describe("From payment_methods.");
+const invoiceId = z.uuid().describe("From invoices.");
 
-export const billingReadOperations = ["list_wallets", "wallet_members", "billing_activity", "payment_methods", "auto_reload", "allowances"] as const;
+export const billingReadOperations = ["list_wallets", "wallet_members", "billing_activity", "payment_methods", "auto_reload", "allowances",
+  "billing_details", "invoices", "invoice_link"] as const;
 /** Changes that need Manage billing. pay_with_saved_card without it answers with a checkout link instead. */
 export const billingWriteOperations = ["create_wallet", "update_wallet", "move_funds", "set_wallet_access", "set_auto_reload",
   "set_default_payment_method", "remove_payment_method", "pay_with_saved_card", "close_card", "issue_card", "resend_card_invitation",
-  "decide_allowance_request"] as const;
+  "decide_allowance_request", "set_billing_details", "resend_invoice"] as const;
 /** Steps a person finishes from a link; they need no extra permission. */
 export const billingLinkOperations = ["add_payment_method", "request_allowance_increase"] as const;
 export type BillingOperation = typeof billingReadOperations[number] | typeof billingWriteOperations[number] | typeof billingLinkOperations[number];
@@ -60,6 +63,11 @@ export const billingOperationSchemas = {
   decide_allowance_request: z.strictObject({ id: z.uuid().describe("From allowances.pendingRequests."), approve: z.boolean() }),
   add_payment_method: z.strictObject({ walletId }),
   request_allowance_increase: z.strictObject({ amountMicros: positiveMoney.describe("New limit for this card, USD micros.") }),
+  billing_details: z.strictObject({ walletId }),
+  set_billing_details: billingDetailsSchema.extend({ walletId }),
+  invoices: z.strictObject({ walletId, cursor: z.string().max(200).optional().describe("From the previous page.") }),
+  invoice_link: z.strictObject({ id: invoiceId }),
+  resend_invoice: z.strictObject({ id: invoiceId }),
 };
 
 export const billingOperationDescriptions: Record<keyof typeof billingOperationSchemas, string> = {
@@ -83,4 +91,9 @@ export const billingOperationDescriptions: Record<keyof typeof billingOperationS
   decide_allowance_request: "Approve or deny a pending allowance limit request on a wallet you manage.",
   add_payment_method: "Get a secure Stripe link where the person saves a card. Send them the url; card details never pass through you.",
   request_allowance_increase: "Ask for a higher limit on this card. Answers with a link for a person who can approve it.",
+  billing_details: "Read the workspace's company billing details printed on invoices: legal name, address, tax ID and its check, invoice email.",
+  set_billing_details: "Save the workspace's company billing details for invoices issued from now on. Past invoices stay as issued. EU VAT IDs are checked with VIES.",
+  invoices: "List a wallet's top-up invoices and credit notes, newest first, with email status. Follow cursor for more.",
+  invoice_link: "Get a one-hour link to an invoice or credit note PDF.",
+  resend_invoice: "Email an invoice or credit note again, to the invoice email or else the workspace owner.",
 };

@@ -1,0 +1,1 @@
+Track internship and new-grad openings across direct Greenhouse/Ashby/Lever boards, public GitHub internship trackers (such as SimplifyJobs), YC Work at a Startup and Wellfound. Enforce graduation year, term (Summer/Fall/Spring) and CPT/OPT/visa rules as hard knockouts.

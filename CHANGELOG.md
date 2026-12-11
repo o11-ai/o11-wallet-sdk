@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- `client.cardUsage({ month })` and `o11 card-usage [--month YYYY-MM]` read spend, holds and calls for every card a backend key created, for one UTC month, so you can bill each of your customers. Needs a key allowed to create cards.
+
+## 0.1.88
+
+**Added**
+- Kit Standard `requires` and `related` dependencies in `kit.md`. Installing a kit with `requires` automatically installs its required kits alongside it across the CLI, MCP, API and web store.
+- New O11 Careers kit (`careers`) for building a Job TAM, tailoring resumes, reviewing applications in a native review board, and pairing with Outbound (`gtm`) for referrals, coffee chats and follow-ups.
+
+**Changed**
+- Launched the Bug Audit kit (`bug-audit`) out of beta; both `bug-audit` and `careers` are now open in the kit store.
+
 ## 0.1.87
 
 **Changed**

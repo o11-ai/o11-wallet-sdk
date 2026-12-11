@@ -271,6 +271,14 @@ export class ToolClient {
     return z.object({ id: z.uuid(), token: z.string().nullable(), created: z.boolean() }).parse(await this.call("create_api_key", managementOperationSchemas.create_api_key.parse(input)));
   }
   async revokeApiKey(id: string) { return this.call("revoke_api_key", { id: z.uuid().parse(id) }); }
+  /** Spend and calls for each card this connection created, for one UTC month (default this month). Bill each customer from it. */
+  async cardUsage(input: z.input<typeof managementOperationSchemas.card_usage> = {}) {
+    const micros = z.string().regex(/^\d+$/);
+    return z.object({ month: z.string(), cursor: z.uuid().optional(), items: z.array(z.object({
+      id: z.uuid(), name: z.string(), status: z.string(), walletId: z.uuid(), createdAt: z.string(), limitMicros: micros,
+      spentMicros: micros, heldMicros: micros, calls: z.number().int(), toolIds: z.array(z.string()), blockedToolIds: z.array(z.string()),
+    })) }).parse(await this.call("card_usage", managementOperationSchemas.card_usage.parse(input)));
+  }
   async cards(cursor?: string) {
     return z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string(), walletId: z.uuid(), walletName: z.string(), status: z.string(), expiresAt: z.string().nullable() })), cursor: z.string().optional() }).parse(await this.call("cards", { cursor }));
   }

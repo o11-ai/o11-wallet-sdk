@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { KitCategory, KitFile, KitIssue, KitManifest, KitSettingValue, KitUses } from "./kit-standard.js";
+import type { KitCategory, KitEffect, KitFile, KitIssue, KitLink, KitManifest, KitSettingValue, KitUses } from "./kit-standard.js";
 import { kitObjectHashSchema } from "./kit-objects.js";
 
 /** How a workspace takes a kit's new releases: right away (the default), after someone accepts, or never. */
@@ -23,7 +23,18 @@ export type KitVersionStatus = (typeof KIT_VERSION_STATUSES)[number];
 /** Who publishes a kit, as its seller profile page shows them. `about` is the seller's own line about themselves. */
 export type KitSeller = { slug: string; name: string; isO11: boolean; website: string | null; listingId: string | null; about: string | null };
 
-/** A kit in the public catalog: the wallet's Kits page and o11.ai/kits. */
+/** A kit linked from another kit via `requires` (auto-installed), `related` (companion), or reverse `usedBy`. */
+export type KitRelation = {
+  slug: string;
+  title: string;
+  summary: string;
+  seller: Pick<KitSeller, "slug" | "name" | "isO11" | "website">;
+  cover: string | null;
+  effects: KitEffect[];
+  why: string | null;
+};
+
+/** A kit in the public catalog: the wallet's Kits page and go.o11.ai/kits. */
 export type KitListing = {
   slug: string;
   title: string;
@@ -34,6 +45,8 @@ export type KitListing = {
   skills: string[];
   workflows: { id: string; title?: string; skill: string; summary: string }[];
   uses: KitUses;
+  /** Kits installed automatically alongside this one. */
+  requires: KitLink[];
   hasSettings: boolean;
   publishedAt: string;
   visibility: KitVisibility;
@@ -49,7 +62,7 @@ export type KitListing = {
 /** One file of a published release, without its content, for a tree. Binary files carry their type. */
 export type KitTreeEntry = { path: string; bytes: number; contentType?: string };
 
-/** A public kit with its guide, tree and release history, for its page. */
+/** A public kit with its guide, tree, linked kits and release history, for its page. */
 export type KitDetail = KitListing & {
   guide: string;
   files: KitTreeEntry[];
@@ -57,6 +70,12 @@ export type KitDetail = KitListing & {
   releases: { release: string; publishedAt: string }[];
   /** Every visual's link, in kit.md's order. */
   visuals: string[];
+  /** Kits installed automatically with this kit, resolved from `requires`. */
+  requiredKits: KitRelation[];
+  /** Companion kits shown on the kit page, resolved from `related`. */
+  relatedKits: KitRelation[];
+  /** Active visible kits that declare this kit in `requires`. */
+  usedBy: KitRelation[];
 };
 
 /**
@@ -76,6 +95,8 @@ export type KitInstallView = {
   /** o11 retired the kit: it left the catalog, and this workspace keeps reading the release it is on. */
   retired: boolean;
   installedAt: string;
+  /** Required kits installed alongside this kit during an add/install call. */
+  dependencies?: KitInstallView[];
 };
 
 /** A seller's kit as its editor shows it: the live release and the draft being worked on. */

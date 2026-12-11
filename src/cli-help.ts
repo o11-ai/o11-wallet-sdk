@@ -22,6 +22,7 @@ const commands = {
   'api-keys': ['[--cursor CURSOR]', 'List delegated keys'],
   'create-api-key': ['--input FILE|- --output NEW_FILE', 'Save a delegated key privately'],
   'revoke-api-key': ['ID', 'Revoke a delegated key'],
+  'card-usage': ['[--month YYYY-MM] [--cursor CURSOR]', 'Spend and calls per card this key created, for billing'],
   update: ['[--check]', 'Check or install a verified update'],
   mcp: ['', 'Serve MCP using this profile'],
   kit: ['COMMAND', 'Kits for your coding agent, such as outbound (o11 kit help)'],
