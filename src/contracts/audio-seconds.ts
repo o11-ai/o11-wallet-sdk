@@ -2,8 +2,8 @@
  * Playback length of a WAV or MP3 file, read the way a decoder plays it. A price settles on this number and the file
  * comes from the caller, so anything a decoder would read differently, or that cannot be read in full, has no length.
  */
-export function audioSeconds(bytes: Uint8Array, contentType: string): number | undefined {
-  const seconds = contentType === "audio/wav" ? wavSeconds(bytes) : contentType === "audio/mpeg" ? mp3Seconds(bytes) : undefined;
+export function audioSeconds(bytes: Uint8Array, contentType: string, options?: { complete?: boolean }): number | undefined {
+  const seconds = contentType === "audio/wav" ? wavSeconds(bytes, options?.complete) : contentType === "audio/mpeg" ? mp3Seconds(bytes, options?.complete) : undefined;
   return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
@@ -14,23 +14,29 @@ const TRAILER_BYTES = 8 * 1024;
 const LEAD_BYTES = 4 * 1024;
 
 /** Uncompressed PCM only: its length is the data size over the frame rate a decoder uses, never the header's byte rate. */
-function wavSeconds(bytes: Uint8Array) {
+function wavSeconds(bytes: Uint8Array, complete?: boolean) {
   if (bytes.byteLength < 12 || ascii(bytes, 0, 4) !== "RIFF" || ascii(bytes, 8, 4) !== "WAVE") return;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (complete && view.getUint32(4, true) !== bytes.length - 8) return;
   let frameRate = 0;
   for (let at = 12; at + 8 <= bytes.byteLength;) {
     const id = ascii(bytes, at, 4), size = view.getUint32(at + 4, true), start = at + 8;
     if (id === "fmt ") {
+      if (complete && (frameRate || size < 16)) return;
       if (start + 16 > bytes.byteLength) return;
       const format = view.getUint16(start, true), channels = view.getUint16(start + 2, true), sampleRate = view.getUint32(start + 4, true);
       const byteRate = view.getUint32(start + 8, true), blockAlign = view.getUint16(start + 12, true), bits = view.getUint16(start + 14, true);
       // 1 is integer PCM, 3 float PCM, 0xFFFE the extensible form of either.
       if (![1, 3, 0xfffe].includes(format) || !channels || !sampleRate || !bits || bits % 8) return;
+      // Extensible WAV can carry compressed subformats. A signed bound requires unambiguous linear samples.
+      if (complete && (format === 0xfffe || (format === 3 ? ![32, 64].includes(bits) : ![8, 16, 24, 32].includes(bits)))) return;
       if (blockAlign !== channels * bits / 8 || byteRate !== sampleRate * blockAlign) return;
       frameRate = sampleRate * blockAlign;
     }
     if (id === "data") {
       if (!frameRate) return;
+      // Do not sign a shorter duration if another data chunk or an undeclared tail could also play.
+      if (complete && size !== bytes.length - start) return;
       // A streamed file may declare no size, or more than it holds: the bytes present are what plays.
       return Math.min(size || Infinity, bytes.byteLength - start) / frameRate;
     }
@@ -48,26 +54,31 @@ const bitrates = [
 const sampleRates = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] } as const;
 
 /** Sums every frame, so variable bitrate files measure correctly. Frames must follow one another to the end of the file. */
-function mp3Seconds(bytes: Uint8Array) {
+function mp3Seconds(bytes: Uint8Array, complete?: boolean) {
   let at = 0;
   if (bytes.byteLength >= 10 && ascii(bytes, 0, 3) === "ID3")
     at = 10 + ((bytes[6]! & 0x7f) << 21 | (bytes[7]! & 0x7f) << 14 | (bytes[8]! & 0x7f) << 7 | (bytes[9]! & 0x7f));
   // The first frame is the first position where two frames follow one another.
-  const lead = at + LEAD_BYTES;
+  const lead = complete ? at : at + LEAD_BYTES;
   for (;; at += 1) {
     if (at > lead || at + 4 > bytes.byteLength) return;
     const first = mp3Frame(bytes, at);
     if (first && mp3Frame(bytes, at + first.length)) break;
   }
-  let seconds = 0;
+  // Least common multiple of all MPEG sample rates. Count integer ticks so an exact whole
+  // second never picks up a floating-point remainder and gets billed as another second.
+  const ticksPerSecond = 14_112_000;
+  let ticks = 0;
   while (at + 4 <= bytes.byteLength) {
     const frame = mp3Frame(bytes, at);
     if (!frame) break;
-    seconds += frame.samples / frame.sampleRate;
+    if (complete && at + frame.length > bytes.length) return;
+    ticks += frame.samples * (ticksPerSecond / frame.sampleRate);
     at += frame.length;
   }
   // Audio hidden behind a gap, or in a form this cannot read, would play without being counted.
-  return bytes.byteLength - at <= TRAILER_BYTES ? seconds : undefined;
+  if (complete && at !== bytes.length && !(bytes.length - at === 128 && ascii(bytes, at, 3) === "TAG")) return;
+  return bytes.byteLength - at <= TRAILER_BYTES ? ticks / ticksPerSecond : undefined;
 }
 
 function mp3Frame(bytes: Uint8Array, at: number) {

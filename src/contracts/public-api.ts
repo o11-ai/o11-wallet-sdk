@@ -187,7 +187,9 @@ export const publicOperationSchemas = {
     ...resultReadFields,
     waitSeconds: z.number().int().min(0).max(maxInvocationHoldSeconds).optional()
       .describe("Wait up to this many seconds for a pending call to finish before answering, instead of polling repeatedly."),
-    hit: hitRuleSchema.optional().describe("Your rule for a hit, as on call. The finished receipt then carries hit: {hit, basis, reason}.") }),
+    hit: hitRuleSchema.optional().describe("Your rule for a hit, as on call. The finished receipt then carries hit: {hit, basis, reason}.") })
+    .refine(read => !read.resultPaths || (read.resultPath === undefined && read.resultFind === undefined && read.resultOffset === undefined),
+      { path: ["resultPaths"], message: "Use resultPaths alone. To search or continue a page, use one resultPath." }),
   list_invocations: invocationHistoryInputSchema,
   get_run: invocationRunInputSchema,
   search_tools: z.strictObject({

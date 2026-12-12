@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.1.92
+
+**Fixed**
+- Query-only tools that require your own account now include the connection flags in the `inspect` example.
+
+**Added**
+- Search several terms in one saved result with `o11 status ID --result-find FIRST --result-find SECOND`. Each term has its own match and continuation offset in `resultPages`.
+- Read several saved calls in one command with `o11 status ID1 ID2 ID3`. Results stay in input order. Each failed read includes its ID and a suggested next step.
+
+**Changed**
+- Compact discovery reminds agents to verify claims and links against saved results before buying more data.
+- Previews of large results can show a titled record alongside its related rows. Read the complete result with `o11 status ID --detailed`.
+
+## 0.1.91
+
+**Fixed**
+- MP3 files that end on a whole second no longer round up to an extra second when estimating a hold.
+
 ## 0.1.90
 
 **Added**

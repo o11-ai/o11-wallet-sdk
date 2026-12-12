@@ -46,7 +46,7 @@ function readHint(value: unknown, payload: unknown, preview: ReturnType<typeof p
   const path = rowPath(payload, preview);
   return ` Read without another purchase with ${status('--result-offset', '0')}` +
     (path ? ` or read a row with ${status('--result-path', path)}. Repeat --result-path for up to four rows.` : '.') +
-    ' Use --result-find TEXT to search the saved result.';
+    ' Search the saved result with --result-find TEXT. Repeat the flag for up to four terms.';
 }
 
 type SavedResult = { path: string; bytes: number };

@@ -1,4 +1,4 @@
-import type { ToolClient } from './client.js';
+import { ToolClientError, type ToolClient } from './client.js';
 import { executionArguments, runInvocation, type ExecutionCommand, type ExecutionContext } from './cli-execution.js';
 import { checkReceiptFile, failedReceipt, writeReceiptFile } from './cli-result-file.js';
 
@@ -8,6 +8,19 @@ import { checkReceiptFile, failedReceipt, writeReceiptFile } from './cli-result-
  */
 export async function executeInvocation(client: ToolClient, command: ExecutionCommand, values: string[], context: ExecutionContext) {
   const options = executionArguments(command, values);
+  if (command === 'status' && options.requestArguments.length > 1) {
+    // Each read has its own wait deadline and recovery command. A refusal must not discard the other paid results.
+    const reads = await Promise.all(options.requestArguments.map(async id => {
+      try { return await runInvocation(client, 'status', { ...options, requestArguments: [id] }, context); }
+      catch (error) {
+        const status = error instanceof ToolClientError ? error.status : undefined;
+        const message = status === 409 && id.length === 8 ? 'Use the full ID from the receipt or history.'
+          : 'Check the invocation ID and card, then read it again with status.';
+        return { result: { id, error: 'READ_FAILED', status, message }, exitCode: 2 };
+      }
+    }));
+    return { result: { results: reads.map(read => read.result) }, exitCode: reads.some(read => read.exitCode) ? 2 : 0 };
+  }
   if (options.receipt) await checkReceiptFile(options.receipt);
   const done = await runInvocation(client, command, options, context).catch(async (error: unknown) => {
     // A refusal before any receipt still replaces the file, so a scheduler never reads an earlier run's receipt.

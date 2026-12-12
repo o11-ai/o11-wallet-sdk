@@ -713,7 +713,10 @@ try {
         else {
           // id matches --detailed items[].id; endpoint_id stays for existing parsers.
           const page = await client.findToolsCompact(query, options);
-          result = { ...page, results: page.results.map(({ requiredInputs, ...row }) =>
+          const verify = page.results.some(row => !row.write && !row.recurring)
+            ? ' Verify claims against the same record. Cite exact returned links and flag gaps. Search saved results before paying again.'
+            : '';
+          result = { ...page, next: page.next + verify, results: page.results.map(({ requiredInputs, ...row }) =>
             ({ id: row.endpoint_id, ...row, ...discoveryInputNames(requiredInputs) })) };
         }
         break;
@@ -745,7 +748,9 @@ try {
       }
       case 'call': case 'status': case 'wait': {
         const executed = await executeInvocation(client, command, args, executionContext);
-        result = { ...executed.result, ...receiptReportHint(profileCli(), executed.result) };
+        const withReport = (receipt: object) => ({ ...receipt, ...receiptReportHint(profileCli(), receipt) });
+        result = 'results' in executed.result && executed.result.results
+          ? { results: executed.result.results.map(withReport) } : withReport(executed.result);
         process.exitCode = executed.exitCode;
         break;
       }

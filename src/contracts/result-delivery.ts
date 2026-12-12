@@ -4,6 +4,8 @@ import { z } from "zod";
 /** Always applied to the public result of an already authorized receipt. Never a locator for stored data. */
 export const resultReadFields = {
   resultPath: hitPathSchema.optional().describe("Read just this field of result, e.g. data.items[3].text. Omit for the whole result."),
+  resultPaths: z.array(hitPathSchema).min(1).max(4).refine(paths => new Set(paths).size === paths.length, "Use each path once.")
+    .optional().describe("Read up to four fields or rows of one saved result in order. Returns resultPages. Use alone without resultPath, resultFind or resultOffset."),
   resultFind: z.string().min(1).max(128).optional()
     .describe("Find literal text, ignoring case, in this saved result or resultPath. Use nextOffset with the same search for more."),
   resultOffset: z.number().int().min(0).max(2_147_483_647).optional()
@@ -15,16 +17,19 @@ type Row = Record<string, unknown>;
 export const record = (value: unknown): value is Row => !!value && typeof value === "object" && !Array.isArray(value);
 
 // Cap the escaped text as it appears in the protocol, including quotes, newlines and non-ASCII characters.
-function prefix(text: string, limit: number) {
+function prefix(text: string, limit: number, nested = false) {
   let end = 0, size = 0;
   for (const ch of text) {
     const code = ch.codePointAt(0)!;
-    size += code < 32 ? 6 : code === 34 || code === 92 ? 2 : code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
+    size += code < 32 ? 6 : code === 34 || code === 92 ? (nested ? 4 : 2) : code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
     if (size > limit) break;
     end += ch.length;
   }
   return text.slice(0, end);
 }
+
+/** A JSON fragment in a JSON receipt inside an MCP text block is escaped twice. */
+export const pagePrefix = (json: string, limit: number) => prefix(json, limit, true);
 
 /** Offsets index a single field's compact JSON, in JS string units. Only the returned cursor should be advanced. */
 export function resultPage(result: unknown, { resultPath, resultOffset = 0, resultFind }: ResultRead) {
@@ -63,6 +68,18 @@ function priority(key: string, value: unknown) {
   return typeof value === "string" && value.length > 350 ? 3 : 0;
 }
 
+// In a search hit, let agents judge a passage with its source and publication date
+// before spending the row budget on counters, flags and repeated links.
+const prose = /^(?:text|selftext|body|snippet|excerpt|summary|description|content|markdown)$/i;
+function evidencePriority(key: string, value: unknown) {
+  if (typeof value === "number" || typeof value === "string" && value.length <= 350) {
+    if (/^(?:id|title|headline|url|link)$/i.test(key)) return -3;
+    if (/^(?:author|date|published|published_?at|created|created_?at(?:_?iso)?)$/i.test(key)) return -2;
+  }
+  if (prose.test(key) && typeof value === "string" && value) return -1;
+  return priority(key, value);
+}
+
 const encoder = new TextEncoder();
 const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 type ResultList = { path: string; count: number; more?: Record<string, string> };
@@ -79,7 +96,7 @@ function rowLabel(row: Row) {
 // Limit both the number of rows visited and the extra bytes in an escaped MCP text block.
 function indexRows(result: unknown, preview: unknown, lists: ResultList[], budget: number) {
   for (const list of lists) {
-    if (budget < 64) return;
+    if (budget < 64) return budget;
     const { path } = list;
     const rows = path ? ownValueAt(result, path) : result;
     const shown = path ? ownValueAt(preview, path) : preview;
@@ -93,14 +110,15 @@ function indexRows(result: unknown, preview: unknown, lists: ResultList[], budge
       const text = prefix(label, 96);
       const title = text.length === label.length ? text : text + "…";
       const cost = bytes(JSON.stringify({ [key]: title })) + (list.more ? 0 : 16);
-      if (cost > budget) return;
+      if (cost > budget) return budget;
       (list.more ??= {})[key] = title;
       budget -= cost;
     }
   }
+  return budget;
 }
 
-export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_000) {
+export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_000, dropExtras?: (() => void)[]) {
   const lists: ResultList[] = [];
   function take(value: unknown, path: string, space: number, depth: number): unknown {
     if (typeof value === "string") {
@@ -126,7 +144,9 @@ export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_0
     if (depth >= 7 || keys.length > 256) return `[${keys.length} fields]`;
     const shown: Row = Object.create(null);
     let left = space - 2;
-    for (const key of keys.sort((a, b) => priority(a, row[a]) - priority(b, row[b]))) {
+    const rank = path.endsWith("]") && (typeof row.url === "string" || typeof row.link === "string")
+      && keys.some(k => prose.test(k) && typeof row[k] === "string" && row[k]) ? evidencePriority : priority;
+    for (const key of keys.sort((a, b) => rank(a, row[a]) - rank(b, row[b]))) {
       if (left < 16) break;
       if (key.length > 160) continue;
       const allowance = left - bytes(key) - 2;
@@ -138,6 +158,32 @@ export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_0
     return shown;
   }
   const resultPreview = take(result, "", budget, 0);
-  indexRows(result, resultPreview, lists, indexBudget);
+  indexBudget = indexRows(result, resultPreview, lists, indexBudget);
+  // A large related list can leave no room for its document. Use only the optional
+  // heading budget for missing fields, never displace rows or change their indices.
+  for (const { path } of lists) {
+    if (indexBudget < 128) break;
+    if (!path || path.includes("[")) continue;
+    const parent = path.slice(0, Math.max(0, path.lastIndexOf(".")));
+    const source = parent ? ownValueAt(result, parent) : result;
+    const shown = parent ? ownValueAt(resultPreview, parent) : resultPreview;
+    if (!record(source) || !record(shown)) continue;
+    for (const key of Object.keys(source)) {
+      const doc = source[key], prior = shown[key];
+      if (key.length > 160 || !record(doc) || priority(key, doc) !== 2 || !rowLabel(doc)) continue;
+      if ((prior !== undefined && !record(prior)) || Object.keys(doc).length > 256) continue;
+      // Keep only scalar evidence. Nested collections already have their own indexing rules.
+      const fields = Object.entries(doc).filter(([field, value]) =>
+        (!prior || !Object.hasOwn(prior, field)) && (value === null || typeof value !== "object"));
+      const extra = take(Object.fromEntries(fields), "", Math.min(1_200, indexBudget - bytes(key) - 32), 0);
+      if (!record(extra) || !Object.keys(extra).length) continue;
+      const cost = bytes(JSON.stringify({ [key]: extra })) + 2;
+      if (cost > indexBudget) continue;
+      shown[key] = { ...extra, ...prior };
+      dropExtras?.push(() => { if (prior === undefined) delete shown[key]; else shown[key] = prior; });
+      indexBudget -= cost;
+      break;
+    }
+  }
   return { resultPreview, resultLists: lists };
 }

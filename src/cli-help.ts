@@ -35,9 +35,9 @@ const commands = {
   providers: ['CAPABILITY | --query "WORDS" [--sort tool|price|hit_rate|speed]', 'Compare the provider tools for one job'],
   call: [`${executionInput} [--hit RULE] [-o NEW_FILE [--overwrite]] [--receipt FILE]`, 'Run a tool'],
   first: ['--step TOOL_ID --input JSON [--hit RULE] [--step ...] | --steps FILE|JSON|-', 'Run your ordered list of tools and stop at the first hit'],
-  batch: ['TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN] [--run-max USD]', 'Run a tool once per row of a list'],
+  batch: ['TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN] [--run-max USD] [--concurrency N]', 'Run one tool across rows with optional parallelism and a shared budget'],
   invoke: ['--input FILE|- | JSON', 'Submit a full request with your own key and spending cap'],
-  status: ['ID [--wait [SECONDS]] [--hit RULE] [--result-path PATH] [--result-find TEXT] [--result-offset N] [-o NEW_FILE [--overwrite]] [--receipt FILE]', 'Read or search a previous call without paying again'],
+  status: ['ID [ID ...] [--wait [SECONDS]] [--hit RULE] [--result-path PATH] [--result-find TEXT] [--result-offset N] [-o NEW_FILE [--overwrite]] [--receipt FILE]', 'Read or search up to four previous calls without paying again'],
   // Hidden alias for one release: receipts from 0.1.35 to 0.1.37 print o11 wait.
   wait: ['ID [--timeout MS] [-o NEW_FILE [--overwrite]]', 'No longer needed: call returns the result'],
   cancel: ['ID', 'Request cancellation'],
@@ -77,7 +77,7 @@ const commands = {
   '--version': ['', 'Show the installed version'],
 } as const;
 
-const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'call', 'first', 'status', 'session-id', 'run-status', 'history',
+const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'call', 'first', 'batch', 'status', 'session-id', 'run-status', 'history',
   'sandbox', 'avatar', 'resources', 'connections', 'balance', 'topup', 'rate', 'report', 'report-status'] as const;
 const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack', 'feedback'];
 const inputFlags = '  --query KEY=VALUE, --path KEY=VALUE, --header "NAME: VALUE"\n  --credential-mode customer --connection ID, --max-cost-micros N';
@@ -190,7 +190,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   --retry-failed  Send rows that ran and failed, or were cancelled, again under new keys, without the providers
     a failed call already paid. Exit code 0 means every row succeeded or was skipped.
   --concurrency 1-8 (default 1), --max-cost-micros N per call.
-  Example: o11 batch tomba.people.email.find.linkedin --rows people.csv --map url=profile --run-max 0.50`,
+  Example: o11 batch tomba.people.email.find.linkedin --rows people.csv --map url=profile --run-max 0.50 --concurrency 4`,
   invoke: `  The request is JSON (inline, a file, or - for stdin) with these fields:
     toolId          Tool ID from o11 discover.
     idempotencyKey  Your key, 1-200 characters. Reuse it to retry the same call without paying twice.
@@ -206,10 +206,13 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   Most calls are simpler with o11 call, which takes flat fields and sets the key and cap for you.`,
   status: `  Works on running and finished calls: request shows the inputs (secrets redacted), state the progress,
   result the output once it finishes. Generated files are in result.media; fetch a ready one from its downloadUrl.
+  Read up to four IDs in parallel with o11 status ID1 ID2 --wait or o11 status ID1 ID2 --result-find TEXT.
+    results follows input order. Exit 2 preserves successful reads alongside errors. Use one ID for -o, --receipt or --hit.
   --result-path 'items[2].title'  Read only this field from the saved result, without a new purchase.
-    Repeat up to four times for resultPages in one read. For example, --result-path 'items[1]' --result-path 'items[7]'.
+    Read up to four fields across all IDs. For example, --result-path 'items[1]' --result-path 'items[7]' returns resultPages.
   --result-find TEXT  Search compact JSON for literal text, ignoring case. Optionally select one path.
-    Read the matching fragment in resultPage.json. Pass nextOffset as --result-offset to keep searching.
+    Repeat --result-find for up to four searches across all IDs. resultPages follows the order of the search terms.
+    For more matches, repeat one term with its nextOffset as --result-offset. Read the fragment in resultPage.json.
   --result-offset 0  Page through the full result or one path. Without --result-find, join resultPage.json
     chunks in order and parse once. Keep the same ID and path until nextOffset is null.
   --wait [SECONDS]  Wait for a running call to finish (default 600).

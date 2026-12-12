@@ -97,6 +97,13 @@ export function discoveryInputNames(raw: unknown): { requiredInputs?: string[]; 
   return { requiredInputs: [...names] };
 }
 
+/** Small structured constraints on required fields. Optional fields and full schemas stay in inspect. */
+const discoveryInputHintsSchema = z.record(z.string(), z.union([
+  z.object({ type: z.literal("array"), minItems: z.int().nonnegative().optional(), maxItems: z.int().nonnegative().optional() }),
+  z.object({ type: z.literal("object"), enum: z.array(z.record(z.string(), z.boolean())).max(6).optional() }),
+]));
+export type DiscoveryInputHints = z.infer<typeof discoveryInputHintsSchema>;
+
 const discoveryRoutesSchema = z.array(z.object({ endpoint_id: z.string(), name: z.string(), summary: z.string(), auto_route: z.boolean() })).optional();
 /** The judge tool, when the query asks to judge, score or label rows: a pointer beside the results, not one of them. */
 const discoverySuggestedSchema = z.array(z.object({ endpoint_id: z.string(), name: z.string(), summary: z.string() })).optional();
@@ -115,6 +122,7 @@ export const compactDiscoverySchema = z.object({
     samples: z.number().int().nonnegative().nullable(),
     usable_rate: z.number().min(0).max(1).nullable().optional(),
     usable_samples: z.number().int().nonnegative().nullable().optional(),
+    inputHints: discoveryInputHintsSchema.optional(), inspectForInputs: z.literal(true).optional(),
     requiredInputs: z.array(z.string()).max(6).optional(), write: z.boolean().optional(), recurring: z.boolean().optional(),
   })),
   cursor: z.string().optional(),

@@ -63,6 +63,12 @@ function exampleCommand(tool: ToolDefinition, selection: Selection) {
     location === 'header' && /^(?:authorization|proxy-authorization|cookie|set-cookie|(?:x-)?api-key)$/i.test(name);
   let template = false;
   const write = (tool.effect ?? tool.decisionEvidence?.effect) === 'write';
+  const finish = () => {
+    if (tool.requiresCustomerCredentials) { args.push('--credential-mode', 'customer', '--connection', '<ACCOUNT_ID>'); template = true; }
+    if (write) args.push('--allow-write');
+    return { callExample: cliRecoveryCommand(args, selection.invocation),
+      ...(template ? { exampleNote: 'Fill in the input file or placeholders before calling.' } : {}) };
+  };
   const bodyContract = tool.input.body !== undefined && tool.input.body !== null;
   if (!bodyContract && tool.input.queryParams) {
     // Query-only tools: one flat --input with the real query names, which call places in the query.
@@ -101,9 +107,7 @@ function exampleCommand(tool: ToolDefinition, selection: Selection) {
         args.push(`--${location}`, location === 'header' ? `${name}: ${value ?? `<${name}>`}` : `${name}=${value ?? `<${name}>`}`);
       }
     }
-    if (write) args.push('--allow-write');
-    return { callExample: cliRecoveryCommand(args, selection.invocation),
-      ...(template ? { exampleNote: 'Fill in the input file or placeholders before calling.' } : {}) };
+    return finish();
   }
 
   const body = tool.example.body;
@@ -139,11 +143,7 @@ function exampleCommand(tool: ToolDefinition, selection: Selection) {
         : `${name}=${location === 'query' ? JSON.stringify(sample) : sample}`);
     }
   }
-  // Runs only on the caller's own provider account: the example names one.
-  if (tool.requiresCustomerCredentials) { args.push('--credential-mode', 'customer', '--connection', '<ACCOUNT_ID>'); template = true; }
-  if (write) args.push('--allow-write');
-  return { callExample: cliRecoveryCommand(args, selection.invocation),
-    ...(template ? { exampleNote: 'Fill in the input file or placeholders before calling.' } : {}) };
+  return finish();
 }
 
 /** Every input as call takes it: one flat list, each field tagged with where o11 sends it. */

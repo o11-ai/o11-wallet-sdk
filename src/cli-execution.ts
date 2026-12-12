@@ -1,4 +1,4 @@
-import { invocationReferenceSchema, invocationShortIdSchema, type invocationHistoryPageSchema } from "./contracts/invocation-lifecycle.js";
+import { invocationReferenceMatches, invocationReferenceSchema, invocationShortIdSchema, type invocationHistoryPageSchema } from "./contracts/invocation-lifecycle.js";
 import { z } from 'zod';
 import { resolve } from 'node:path';
 import { lstat, rename, rm, type FileHandle } from 'node:fs/promises';
@@ -13,15 +13,25 @@ import { hitRuleArgument, hitValue, noHitExitCode, usd } from './cli-hit.js';
 export { cliRecoveryCommand };
 
 export type ExecutionCommand = 'call' | 'status' | 'wait';
-const usage = 'Use o11 call TOOL_ID [--input JSON|@FILE] or o11 status INVOCATION_ID [--wait [SECONDS]] [--hit RULE] [--output NEW_FILE] [--receipt FILE]';
+const usage = 'Use o11 call TOOL_ID [--input JSON|@FILE] or o11 status ID [ID ...] [--wait [SECONDS]] [--hit RULE] [--output NEW_FILE] [--receipt FILE]';
 export function executionArguments(command: ExecutionCommand, values: string[]) {
   if (!values[0] || values[0].startsWith('-')) throw new Error(usage);
   const requestArguments = [values[0]];
+  // IDs come before all flags so a numeric short ID cannot consume a wait timeout or a field selector.
+  if (command === 'status') {
+    for (const id of values.slice(1)) {
+      if (id.startsWith('-')) break;
+      if (requestArguments.length === 4) throw new Error('Read up to four invocation IDs at once');
+      if (requestArguments.some(other => invocationReferenceMatches(id, other) || invocationReferenceMatches(other, id)))
+        throw new Error('Supply each invocation ID once');
+      requestArguments.push(invocationReferenceSchema.parse(id));
+    }
+  }
   let timeoutMs: number | undefined, output: string | undefined, receipt: string | undefined, detailed = false, noWait = false, overwrite = false;
   let hit: HitRule | undefined, runMaxMicros: string | undefined;
   const read: ResultRead = {};
-  const extraPaths: string[] = [];
-  for (let index = 1; index < values.length; index++) {
+  const extraPaths: string[] = [], extraFinds: string[] = [];
+  for (let index = requestArguments.length; index < values.length; index++) {
     const flag = values[index]!;
     if (command === 'call' && flag === '--no-wait') {
       if (noWait) throw new Error('Supply --no-wait once');
@@ -47,8 +57,11 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
       else extraPaths.push(resultReadFields.resultPath.parse(path)!);
     } else if (command === 'status' && flag === '--result-find') {
       const text = values[++index];
-      if (read.resultFind !== undefined || !text || text.startsWith('--')) throw new Error('Supply one --result-find with literal text');
-      read.resultFind = resultReadFields.resultFind.parse(text);
+      if (!text || text.startsWith('--')) throw new Error('Supply --result-find with literal text');
+      if (read.resultFind === text || extraFinds.includes(text)) throw new Error('Supply each --result-find once');
+      if (extraFinds.length === 3) throw new Error('Search for at most four terms at once');
+      if (read.resultFind === undefined) read.resultFind = resultReadFields.resultFind.parse(text);
+      else extraFinds.push(resultReadFields.resultFind.parse(text)!);
     } else if (command === 'status' && flag === '--result-offset') {
       const offset = values[++index];
       if (read.resultOffset !== undefined || !offset || !/^\d+$/.test(offset)) throw new Error('Supply one --result-offset with 0 or nextOffset');
@@ -84,7 +97,14 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   }
   if (extraPaths.length && (read.resultFind !== undefined || read.resultOffset !== undefined))
     throw new Error('Use one --result-path with --result-find or --result-offset');
+  if (extraFinds.length && read.resultOffset !== undefined)
+    throw new Error('Continue one --result-find at a time with its own --result-offset');
   const page = Object.keys(read).length ? read : undefined;
+  if (command === 'status' && requestArguments.length > 1) {
+    if (output || receipt || hit !== undefined) throw new Error('Use a single ID with --output, --receipt or --hit');
+    if (requestArguments.length * (extraPaths.length + extraFinds.length + 1) > 4)
+      throw new Error('Read at most four fields or search terms across all invocation IDs');
+  }
   if (page && output !== undefined) throw new Error('Use -o for the full result or read a page without -o');
   if (command === 'call') callArguments(requestArguments);
   else invocationReferenceSchema.parse(requestArguments[0]);
@@ -94,7 +114,7 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   if (receipt !== undefined && output !== undefined && resolve(receipt) === resolve(output)) throw new Error('Use different files for --receipt and -o');
   // A call waits for its result by default, like a plain HTTP request; --no-wait prints the queued receipt.
   const defaultWait = command === 'wait' || command === 'call' && !noWait ? defaultCallWaitMs : undefined;
-  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths };
+  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths, extraFinds };
 }
 
 function unsuccessful(receipt: InvocationReceipt) {
@@ -119,6 +139,7 @@ function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'run
     ...(options.page?.resultPath !== undefined ? ['--result-path', options.page.resultPath] : []),
     ...(options.extraPaths ?? []).flatMap(path => ['--result-path', path]),
     ...(options.page?.resultFind !== undefined ? ['--result-find', options.page.resultFind] : []),
+    ...(options.extraFinds ?? []).flatMap(text => ['--result-find', text]),
     ...(options.page?.resultOffset !== undefined ? ['--result-offset', String(options.page.resultOffset)] : []),
     // The picked-up call rewrites the same receipt, so a scheduler keeps reading one file.
     ...(options.receipt ? ['--receipt', options.receipt] : []),
@@ -260,10 +281,13 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
     // Use the existing authorized status read even on servers predating result pages. Never invoke a provider here.
     if (options.page && receipt && !resume && settled(receipt) && (receipt.result != null || receipt.state === 'succeeded')) {
       const info = { ...reference, shortId, ...judged, state: receipt.state, billedMicros: receipt.billedMicros, error: receipt.error };
-      if (options.extraPaths.length) {
+      if (options.extraPaths.length || options.extraFinds.length) {
+        const { resultPath, resultFind } = options.page;
+        const selections = options.extraFinds.length
+          ? [resultFind!, ...options.extraFinds].map(text => ({ resultPath, resultFind: text }))
+          : [resultPath!, ...options.extraPaths].map(path => ({ resultPath: path }));
         const payload = receipt.result;
-        const resultPages = [options.page.resultPath!, ...options.extraPaths].map(resultPath =>
-          ({ ...resultPage(payload, { resultPath }), resultPath }));
+        const resultPages = selections.map(selection => ({ ...resultPage(payload, selection), ...selection }));
         return { result: { ...info, resultPages }, exitCode: resultPages.some(page => 'error' in page) ? 2 : exitCode };
       }
       const page = resultPage(receipt.result, options.page);
