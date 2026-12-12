@@ -2,6 +2,7 @@ import type { ToolClient } from './client.js';
 import type { ToolConfig } from './config.js';
 import { sandboxRequest, sandboxExitCode } from './cli-sandbox.js';
 import { sandboxTerminal, sandboxBrowserTerminal, sandboxPrivatePreview } from './cli-sandbox-terminal.js';
+import { prepareArguments, prepareCreated, shellOnlyArguments } from './cli-sandbox-prepare.js';
 import { sandboxCopy } from './cli-sandbox-copy.js';
 import { isSandboxComposite, sandboxComposite } from './cli-sandbox-run.js';
 import { sandboxForward } from './cli-sandbox-forward.js';
@@ -22,9 +23,17 @@ type SandboxCommandContext = { client: ToolClient; config: ToolConfig; cardId?: 
 export async function runSandboxCommand({ client, config, cardId, tokenProvider, args, jsonOutput, profile, spawnLoginHelper, startSignIn }: SandboxCommandContext) {
   let result: unknown, sandboxPrinted = false;
   const done = () => ({ result, printed: sandboxPrinted });
-    // Bare `sandbox help` is the same text as --help; `help --provider X` (or --json) keeps the machine-readable contract.
-    if (args[0] === 'help' && args.length === 1 && !jsonOutput) {
-      process.stdout.write(`${(await import('./cli-sandbox-usage.js')).sandboxUsage}\n`); sandboxPrinted = true;
+    const shellArgs = shellOnlyArguments(args);
+    if (shellArgs) {
+      const input = await sandboxRequest(shellArgs);
+      // Cover --param and --data too. Reusing an existing sandbox leaves its installed tools and logins alone.
+      if (['agents', 'agent', 'signInLater', 'login', 'prepare', 'shellOnly', 'hostedPorts'].some(key => Object.hasOwn(input.params, key)))
+        throw new Error('Use --shell-only without preparation, agent, login or hosting options');
+      input.params.agents = { claude: { enabled: false }, codex: { enabled: false } };
+      // Return the actual receipt, including uncertain outcomes. Never retry or wait for a guest agent.
+      const output = await client.sandbox(input);
+      process.exitCode = sandboxExitCode(output);
+      result = output;
       return done();
     }
     if (args[0] === 'providers') {
@@ -140,7 +149,6 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
       if (failed.length || agents.length && agents.every(agent => agent.error) || o11 && 'error' in o11) process.exitCode = 1;
       return done();
     }
-    const { prepareArguments, prepareCreated } = await import('./cli-sandbox-prepare.js');
     // --sign-in-later is read here, like --no-prepare: it never reaches the provider's own flags.
     const own = login.args.includes('--') ? login.args.indexOf('--') : login.args.length;
     const signInLater = login.args.slice(0, own).includes('--sign-in-later');
@@ -221,9 +229,9 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
       const installed = o11 ? [...agents, o11] : agents;
       result = { ...output, ...(prepared ? { prepared } : {}), login: { installed, ...(agentsStatus !== undefined ? { agents: agentsStatus } : {}) } };
       if (installed.some(agent => 'error' in agent && agent.error)) process.exitCode = 1;
-    } else if (creates && login.login === undefined && !login.o11 && !keyed && output.sandbox && !['failed', 'attention'].includes(output.status ?? '')
+    } else if (creates && input.params.allowInternetAccess !== false && login.login === undefined && !login.o11 && !keyed && output.sandbox && !['failed', 'attention'].includes(output.status ?? '')
       && !repeat && (input.action === 'create' || Reflect.get(Object(output.data), 'created') === true)) {
-      // A new sandbox comes up signed in to o11 and to any other agent running this command (Cursor, Gemini, ...).
+      // Like preparation, automatic installs and sign-in require network access. Explicit requests use the branch above.
       // Failures are reported, not fatal.
       const id = output.sandbox.id, { defaultLoginAgents, signInSandboxAgents } = await import('./sandbox-login-approval.js');
       const others = defaultLoginAgents(undefined).filter(agent => !isProxyAgent(agent));

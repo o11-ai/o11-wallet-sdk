@@ -63,7 +63,7 @@ Schedules (in the team's timezone, or yours with settings set timezone --me)
                                                (--refresh: reinstall every 15 minutes, as an Ostack sandbox does)
   prompt <workflow> [--audience <name>]        the instruction a scheduled run follows
   run start <workflow> [--audience <name>] [--scheduled]
-  run end <workflow> [--audience <name>] [--summary <text>] [--counts <name=n,...>] [--template-counts <json>]
+  run end <workflow> [--audience <name>] [--kit-run-id <id>] [--recover-start] [--summary <text>] [--counts <name=n,...>] [--template-counts <json>]
                                                one run per workflow and audience at a time; --scheduled also stops a run that
                                                fired outside its schedule. Runs show up for the team on the wallet's Ostack page
   run need <workflow> [--audience <name>] --kind sign_in|connect|question|choice --ask <text> [--url <https>] [--question <id>]
@@ -104,13 +104,17 @@ const FLAG_ALIASES: Record<string, string> = { module: "playbook", modules: "pla
 /** Before playbooks, gtm's commands sat at the top level (`ostack due`). They keep working. */
 const LEGACY_PLAYBOOK = "gtm";
 
-/** Runs one `o11 ostack ...` command. Prints JSON (or text for help and prompt) and returns the exit code. */
-export async function runOstack(argv: string[], client: PlaybookRemote): Promise<number> {
+/**
+ * Runs one `o11 ostack ...` command. Prints JSON (or text for help and prompt) and returns the exit code.
+ * `onFailure` hears a failed command's stable code (OstackError.code, or internal_error) for the CLI's telemetry.
+ */
+export async function runOstack(argv: string[], client: PlaybookRemote, onFailure?: (code: string) => void): Promise<number> {
   useRemote(client);
   try {
     await dispatch(argv);
   } catch (error) {
     printError(error);
+    onFailure?.(error instanceof OstackError ? error.code : "internal_error");
   }
   return typeof process.exitCode === "number" ? process.exitCode : 0;
 }

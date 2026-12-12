@@ -1,4 +1,4 @@
-import { discoveryFirstPageSize, discoveryPageSize } from './contracts/public-api.js';
+import { discoveryFirstPageSize, discoveryPageSize, resultRatingIssues } from './contracts/public-api.js';
 import { productionWalletOrigin } from './access-tokens.js';
 import { purchaseHelp } from './cli-purchases.js';
 import { sellingHelp } from './cli-selling.js';
@@ -37,19 +37,22 @@ const commands = {
   first: ['--step TOOL_ID --input JSON [--hit RULE] [--step ...] | --steps FILE|JSON|-', 'Run your ordered list of tools and stop at the first hit'],
   batch: ['TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN] [--run-max USD]', 'Run a tool once per row of a list'],
   invoke: ['--input FILE|- | JSON', 'Submit a full request with your own key and spending cap'],
-  status: ['ID [--wait [SECONDS]] [--hit RULE] [-o NEW_FILE [--overwrite]] [--receipt FILE]', 'Show a call: inputs, state and output'],
+  status: ['ID [--wait [SECONDS]] [--hit RULE] [--result-path PATH] [--result-find TEXT] [--result-offset N] [-o NEW_FILE [--overwrite]] [--receipt FILE]', 'Read or search a previous call without paying again'],
   // Hidden alias for one release: receipts from 0.1.35 to 0.1.37 print o11 wait.
   wait: ['ID [--timeout MS] [-o NEW_FILE [--overwrite]]', 'No longer needed: call returns the result'],
   cancel: ['ID', 'Request cancellation'],
   review: ['TOOL achieved|missed --stars 1-5 --use-case TEXT [--review TEXT] [TOOL ...] | --input FILE|-', 'Review each tool you paid for once, when your task is done'],
-  rate: ['ID useful|not-useful [--issue ISSUE] [--fields A,B] [--reason TEXT] [ID ...] | --input FILE|-', 'Flag bad call results, several at once'],
+  rate: ['ID useful|not-useful [--issue ISSUE] [--fields A,B] [--reason TEXT] [ID useful|not-useful ...] | --input FILE|-',
+    (program: string) => `Flag a result with ${program} rate ID not-useful --issue ISSUE. Choose ${resultRatingIssues.join('|')}`],
   history: ['[--limit 1-25] [--since 30m|2h|1d] [--parent ID] [--cursor CURSOR]', 'List running and past calls with totals'],
   'session-id': ['[-j]', 'Generate a task UUID'],
   generate_session_id: ['[-j]', 'Alias for session-id'],
   'run-status': ['[RUN_UUID] [--wait SECONDS]', 'Total a task\'s calls, charges and holds'],
   wallet: ['balance|topup', 'Read or fund the wallet'],
   balance: ['', 'Read wallet funds and card allowance'],
-  topup: ['[AMOUNT] [--no-open] [--no-wait|--wait-ms MS]', 'Add USD credits and wait for payment'],
+  topup: ['[AMOUNT] [--no-open] [--no-wait|--wait-ms MS] [--request-id UUID] | status REQUEST_UUID',
+    (program: string) => `Deposit $5 to $1,000 USD, including cents. Read limits with ${program} topup.`
+      + ` Get a link now with ${program} topup AMOUNT --no-open --no-wait. Check payment with ${program} topup status REQUEST_UUID.`],
   connections: ['[PROVIDER | --provider PROVIDER]', 'List connected accounts'],
   accounts: ['connect PROVIDER [--wait] | status REQUEST_ID [--wait] | reconnect ID [--wait] | check ID | restore ID | update ID | remove ID', 'Connect, fix, change or remove your own provider accounts'],
   settings: ['[security|oauth-apps] | name|username|email|balance-alert|tool|delivery|appeal ...', 'Read or change your profile, notifications and tool settings'],
@@ -64,22 +67,26 @@ const commands = {
   release: ['RESOURCE_ID', 'Request service release'],
   retry: ['RESOURCE_ID', 'Retry service review'],
   'configure-service': ['JSON', 'Set service renewal controls'],
-  report: ['"what went wrong" [--fix] | --input FILE|-', 'Tell o11 what went wrong, in any words'],
+  report: ['"what went wrong" [--fix] | --retry REQUEST_UUID | --input FILE|-',
+    (program: string) => `File a complaint directly with ${program} report "what went wrong". No ID needed. A formal dispute requires --kind dispute --invocation ID.`],
   feedback: ['"what went wrong"', 'Same as report'],
   reports: ['[--input FILE|-]', 'List reports'],
-  'report-status': ['ID [--history-cursor CURSOR]', 'Read report updates'],
+  'report-status': ['ID [--history-cursor CURSOR]', (program: string) => `Read ticket updates with ${program} report-status ID`],
   'report-info': ['--input FILE|-', 'Add report context'],
   version: ['', 'Show the installed version'],
   '--version': ['', 'Show the installed version'],
 } as const;
 
 const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'call', 'first', 'status', 'session-id', 'run-status', 'history',
-  'sandbox', 'avatar', 'resources', 'connections', 'report'] as const;
+  'sandbox', 'avatar', 'resources', 'connections', 'balance', 'topup', 'rate', 'report', 'report-status'] as const;
 const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack', 'feedback'];
 const inputFlags = '  --query KEY=VALUE, --path KEY=VALUE, --header "NAME: VALUE"\n  --credential-mode customer --connection ID, --max-cost-micros N';
 const details: Partial<Record<keyof typeof commands, string>> = {
   login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --mcp signs in through an o11 MCP your agent already has: it prints a challenge for the MCP tool connect_cli;\n    --mcp --code CODE then connects for up to 24 hours, with no browser or email\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
   discover: `  --provider KEY, --cursor CURSOR, --limit N, --detailed\n  --providers lists provider keys for --provider.
+  Search one capability at a time. Use short terms for the input, action and desired output.
+  Leading matches show up to six flat --input keys in requiredInputs. Use inspect for types and constraints,
+  especially when inspectForInputs is true.
   Compact results[] vs --detailed items[]: id and endpoint_id = id; usd_per_call = price.micros / 1000000
     (null for variable prices); price_text = price.priceText; name, provider and score match. works, samples, usable_rate, usable_samples
     and no_key_needed appear only in compact rows.\n  Up to ${discoveryFirstPageSize} results on the first page and ${discoveryPageSize} with a cursor.`,
@@ -107,7 +114,7 @@ const details: Partial<Record<keyof typeof commands, string>> = {
   last success, whether this card can run it, the fields it accepts, and hit: a ready rule for its answer. Paste
   that rule after --hit, in single quotes when it is JSON.
   o11 does not pick. Choose the tools and their order yourself, then run them with o11 first or o11 call --hit.
-  --query "WORDS" lists the capabilities that match; it cannot be combined with a capability.
+  --query "WORDS" lists matching jobs. A single match includes its tools. Use a capability or --query.
   --sort tool (default), price, hit_rate or speed.
   Prints JSON; a terminal gets a table unless --json is passed.
   Example: o11 providers people.email.find --sort price`,
@@ -140,6 +147,8 @@ const details: Partial<Record<keyof typeof commands, string>> = {
     --step findymail.search.name --input '{"name":"Jane Doe","domain":"example.com"}' --hit '{"path":"contact.email","contains":"@"}' \\
     --step blitzapi.people.email.find --input '{"person_linkedin_url":"https://www.linkedin.com/in/janedoe"}' --hit '{"path":"email","contains":"@"}'`,
   call: `  Group a task's calls: export O11_RUN_ID=$(o11 session-id), then o11 run-status totals them.
+  Wait for required checks before starting dependent calls. Run only independent calls in parallel.
+  Cite each claim from the returned evidence. Keep exact URLs, dates and units. Flag missing details.
   --input JSON|@FILE|@-  Provider fields, flat: --input '{"per_page":5,"person_titles[]":["Founder"]}'.
     o11 puts each field in the query, path or body, as inspect's fields[].in shows. Do not nest them under queryParams or body.
   --query KEY=VALUE  One query field. Repeat it to build a list: --query 'tags[]=a' --query 'tags[]=b'.
@@ -163,7 +172,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     whatever the outcome: a scheduler reads the charge and ID there while -o holds only the result. A call still
     running when the wait ends exits 2 with wait.outcome timed_out; its nextCommand (o11 status ID --wait, same files)
     finishes it without paying again.
-  Results over 16 KB are saved to a new o11-result-ID.json file, including with --detailed. The receipt shows a preview.
+  Results over 16 KB go to outputFile.path. Read that file or use o11 status ID --result-find TEXT to search beyond the preview.
   If a call is stopped before it answers, do not call again: o11 history --since 10m finds it, then o11 status ID --wait.
   Example: o11 call crustdata.companies.identify --input '{"domains":["stripe.com"]}'`,
   batch: `  --rows  A CSV, JSON or JSONL file, or the ID of an earlier list call (its rows, such as a people.search result).
@@ -197,6 +206,12 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   Most calls are simpler with o11 call, which takes flat fields and sets the key and cap for you.`,
   status: `  Works on running and finished calls: request shows the inputs (secrets redacted), state the progress,
   result the output once it finishes. Generated files are in result.media; fetch a ready one from its downloadUrl.
+  --result-path 'items[2].title'  Read only this field from the saved result, without a new purchase.
+    Repeat up to four times for resultPages in one read. For example, --result-path 'items[1]' --result-path 'items[7]'.
+  --result-find TEXT  Search compact JSON for literal text, ignoring case. Optionally select one path.
+    Read the matching fragment in resultPage.json. Pass nextOffset as --result-offset to keep searching.
+  --result-offset 0  Page through the full result or one path. Without --result-find, join resultPage.json
+    chunks in order and parse once. Keep the same ID and path until nextOffset is null.
   --wait [SECONDS]  Wait for a running call to finish (default 600).
   --hit RULE  Judge the call with your rule, as on call: the receipt carries hit and hitValue, and the exit code is
     0 for a hit, 3 for a call that succeeded and missed, 2 while it has not settled or when it failed.
@@ -220,7 +235,14 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   selling: sellingHelp,
   billing: billingHelp,
   resources: '  list [-p PROVIDER] [-t TYPE] [-s STATE] [-l LIMIT] [--cursor CURSOR]\n  get RESOURCE_ID\n  events RESOURCE_ID [-l LIMIT] [--cursor CURSOR]\n  release RESOURCE_ID [-y]',
-  report: '  o11 report with any words files it: no flags, IDs or card needed. o11 feedback is the same command.\n  A flag it cannot use is ignored and listed in notes.\n  Checks this CLI first (sign-in, card, version, agent MCP entries) and sends what it found.\n  --fix also updates an outdated CLI and checks that o11 mcp starts (signed in only). Signed out, it is filed without a key, with the text and these checks only.\n  Attaches this connection\'s calls and refused operations from the last 30 minutes.\n  Optional: --since 2h (up to 24h), --run UUID, --invocation ID, --kind dispute, --note FILE\n  --retry REQUEST_UUID resumes the saved report.',
+  report: `  When asked to notify o11, file once with the facts given. Skip history unless you need it. Omit secrets.
+  If the user wants a draft, keep it local. If unsure, ask before sending. o11 feedback also files a report.
+  Signed in, o11 checks the CLI and attaches recent calls and refusals (last 30 minutes by default).
+  Signed out, it sends the text and CLI checks only. --fix also updates the CLI and checks MCP when signed in.
+  Optional context includes --since 2h (minutes or hours, up to 24h), --run UUID, --invocation ID and --note FILE.
+  An unsupported flag is ignored with a note. A dispute without a call ID becomes ordinary feedback.
+  --retry REQUEST_UUID resends the saved report. Use o11 report-status ID to read ticket updates.`,
+  rate: '  Use the call ID or short ID. For missing_fields, list the missing names with --fields A,B. Put free text in --reason.',
   avatar: `  clone --name NAME [--provider captions|heygen|runway] [--connection ID] [--no-open] [--no-wait]
     Prints a link to record a talking video (90 seconds by default), opens it and waits for the take.
     --script TEXT, --seconds 5-120. --collect video|voice|photos (repeat or comma-separate) and --photos 1-5
@@ -252,10 +274,10 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     on o11's account; --model avatar-6 is the standard model at about twice the price. Nothing is trained:
     each video sends the capture's portrait (and its MP4 take, when under 50 MB) and speech audio. --avatar-id
     uses a saved reference avatar (o11.avatar.create) instead: its first photo, clip and voice sample.
-    Without --audio it uses the recording's own audio. Per second of video: Avatar 6 Turbo $0.05 at 1080p,
-    $0.0875 at 2K; Avatar 6 $0.10 and $0.145. The wallet holds the clip's length and charges what
-    OpenRouter reports. Before sending it measures the audio and refuses, charging nothing, if the audio
-    runs longer than the hold; --audio-seconds N sets the length when it cannot be read. Speech must be saved in o11, so pass --audio FILE, not --audio-url.
+    Without --audio it uses the recording's own audio. Avatar 6 Turbo costs $0.05275/s at 1080p and
+    $0.0923125/s at 2K. Avatar 6 costs $0.1055/s and $0.152975/s respectively. These rates include the
+    5.5% top-up fee. The wallet measures the audio before sending and refuses longer clips at no charge.
+    Use --audio-seconds N if the length cannot be read. Save speech in o11 with --audio FILE.
     --expressiveness less gives calmer gestures; --prompt TEXT directs gestures, expression and camera.
     Up to 300 seconds of speech; above $1, video asks for --yes first. Running the same command again
     returns the same video instead of a new charge. --audio FILE is uploaded again on every run, as a
@@ -273,7 +295,11 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   Exit code 0 means ready (or training started with --no-wait), 2 means waiting on a recording, consent,
     --connection, --yes or a step still running, and 1 means the capture, training or video failed.
   Example: o11 avatar clone --name "Presenter" --provider runway --connection ID --video take.mp4 --audio take.wav --image face.jpg`,
-  topup: '  Amounts are USD only. Prints a Stripe link, then waits up to 10 minutes for wallet credits.\n  --no-wait returns the link immediately; --wait-ms MS changes the wait (1–3600000).\n  --request-id UUID resumes the same checkout and amount; it does not create a new request.',
+  topup: `  Ask for the amount if missing or outside the range. Enter decimal dollars without a currency symbol or commas.
+  The person pays on Stripe. By default the CLI opens checkout and waits up to 10 minutes for credit.
+  --no-open skips the browser. --no-wait returns the link immediately. --wait-ms MS sets the wait (1–3600000).
+  For a lost link retry the same amount with --request-id UUID. To check credit use status, which never opens checkout.
+  Status exits 0 for confirmed credit, 2 while pending and 1 for a failure or reversal.`,
 };
 
 export function isWalletCommand(value: string): value is keyof typeof commands {
@@ -295,18 +321,22 @@ export function unknownCommand(program: string, value: string) {
 }
 
 export function commandHelp(program: string, command: string | undefined, args: string[]): string {
+  const summary = (name: keyof typeof commands) => {
+    const text = commands[name][1];
+    return typeof text === 'function' ? text(program) : text;
+  };
   const walletCommand = command === 'wallet' ? args.find(arg => arg === 'balance' || arg === 'topup') : undefined;
   if (walletCommand) return commandHelp(program, walletCommand, []);
   if (command && isWalletCommand(command))
-    return [commandSynopsis(program, command), commands[command][1], details[command]].filter(Boolean).join('\n');
+    return [commandSynopsis(program, command), summary(command), details[command]].filter(Boolean).join('\n');
 
   const all = args.includes('--all');
   // search works only where task search is enabled; discover is the dependable entry point.
   const names = all ? Object.keys(commands).filter(isWalletCommand).filter(name => !hiddenCommands.includes(name)) : quickCommands;
   const heading = `${program} [--profile PROFILE] [--card ID] COMMAND`;
-  const rows = names.map(name => `  ${name.padEnd(all ? 19 : 11)} ${commands[name][1]}`);
+  const rows = names.map(name => `  ${name.padEnd(all ? 19 : 11)} ${summary(name)}`);
   const footer = all ? `Use ${program} COMMAND --help for flags.` : `Use ${program} COMMAND --help for flags or ${program} --help --all for all commands.`;
-  const start = `Start with ${program} providers CAPABILITY, then ${program} first (your list, stops at the first hit) or ${program} call --hit (one step at a time).`;
+  const start = `Start with ${program} providers CAPABILITY or ${program} providers --query "job", then ${program} first (your list, stops at the first hit) or ${program} call --hit (one step at a time).`;
   return [heading, ...rows, start, footer].join('\n');
 }
 

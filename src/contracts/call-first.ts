@@ -140,13 +140,16 @@ const money = moneySchema;
  */
 export const openCallStates: readonly string[] = ["queued", "executing", "waiting", "awaiting_approval", "unknown"];
 
+/** A new or malformed receipt state must never authorize spending on another step. */
+export const isFinalCallState = (state: unknown) => state === "succeeded" || state === "failed" || state === "cancelled";
+
 /**
  * The `hit` object a receipt gains when the caller sent a rule with `call` or `get_invocation`. Undefined while the
  * call can still finish: a miss reported then would invite a second paid call for the same answer.
  */
 export function receiptHit(receipt: unknown, rule: HitRule | undefined) {
   if (rule === undefined || !receipt || typeof receipt !== "object" || !("state" in receipt) || typeof receipt.state !== "string") return undefined;
-  if (openCallStates.includes(receipt.state)) return undefined;
+  if (!isFinalCallState(receipt.state)) return undefined;
   return callHit(receipt as { state: string; result?: unknown; outputQuality?: { status?: string } | null }, rule);
 }
 

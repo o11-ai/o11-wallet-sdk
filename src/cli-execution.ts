@@ -5,10 +5,12 @@ import { lstat, rename, rm, type FileHandle } from 'node:fs/promises';
 import { defaultCallWaitMs, ToolClient, ToolClientError, type InvocationReceipt } from './client.js';
 import { callArguments, callProgress, callRequest } from './cli-call.js';
 import { mediaWaitState } from './invocation-wait.js';
-import { inlineResultBytes, largeResultNote, reserveOutputFile, resultPreview, saveLargeResult, spilledResult } from './cli-result-file.js';
+import { cliRecoveryCommand, type RecoveryContext, inlineResultBytes, reserveOutputFile, resultPreview, saveLargeResult, spilledResult } from './cli-result-file.js';
+import { resultReadFields, resultPage, type ResultRead } from './contracts/result-delivery.js';
 import { receiptHit, type HitRule } from './contracts/call-first.js';
 import { dollarsToMicros } from './cli-batch.js';
 import { hitRuleArgument, hitValue, noHitExitCode, usd } from './cli-hit.js';
+export { cliRecoveryCommand };
 
 export type ExecutionCommand = 'call' | 'status' | 'wait';
 const usage = 'Use o11 call TOOL_ID [--input JSON|@FILE] or o11 status INVOCATION_ID [--wait [SECONDS]] [--hit RULE] [--output NEW_FILE] [--receipt FILE]';
@@ -17,6 +19,8 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   const requestArguments = [values[0]];
   let timeoutMs: number | undefined, output: string | undefined, receipt: string | undefined, detailed = false, noWait = false, overwrite = false;
   let hit: HitRule | undefined, runMaxMicros: string | undefined;
+  const read: ResultRead = {};
+  const extraPaths: string[] = [];
   for (let index = 1; index < values.length; index++) {
     const flag = values[index]!;
     if (command === 'call' && flag === '--no-wait') {
@@ -34,6 +38,21 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
       if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647)
         throw new Error(flag === '--timeout' ? '--timeout takes milliseconds from 1 to 2147483647, for example --timeout 60000'
           : `${flag} takes seconds greater than 0, for example ${flag} 60`);
+    } else if (command === 'status' && flag === '--result-path') {
+      const path = values[++index];
+      if (!path || path.startsWith('--')) throw new Error("Supply --result-path such as 'items[0].title'");
+      if (read.resultPath === path || extraPaths.includes(path)) throw new Error('Supply each --result-path once');
+      if (extraPaths.length === 3) throw new Error('Read at most four paths at once');
+      if (!read.resultPath) read.resultPath = resultReadFields.resultPath.parse(path);
+      else extraPaths.push(resultReadFields.resultPath.parse(path)!);
+    } else if (command === 'status' && flag === '--result-find') {
+      const text = values[++index];
+      if (read.resultFind !== undefined || !text || text.startsWith('--')) throw new Error('Supply one --result-find with literal text');
+      read.resultFind = resultReadFields.resultFind.parse(text);
+    } else if (command === 'status' && flag === '--result-offset') {
+      const offset = values[++index];
+      if (read.resultOffset !== undefined || !offset || !/^\d+$/.test(offset)) throw new Error('Supply one --result-offset with 0 or nextOffset');
+      read.resultOffset = resultReadFields.resultOffset.parse(Number(offset));
     } else if (flag === '-o' || flag === '--output') {
       if (output !== undefined) throw new Error('Supply one output file');
       output = values[++index];
@@ -63,6 +82,10 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
       }
     }
   }
+  if (extraPaths.length && (read.resultFind !== undefined || read.resultOffset !== undefined))
+    throw new Error('Use one --result-path with --result-find or --result-offset');
+  const page = Object.keys(read).length ? read : undefined;
+  if (page && output !== undefined) throw new Error('Use -o for the full result or read a page without -o');
   if (command === 'call') callArguments(requestArguments);
   else invocationReferenceSchema.parse(requestArguments[0]);
   if (noWait && timeoutMs !== undefined) throw new Error('Use --wait or --no-wait, not both');
@@ -71,7 +94,7 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   if (receipt !== undefined && output !== undefined && resolve(receipt) === resolve(output)) throw new Error('Use different files for --receipt and -o');
   // A call waits for its result by default, like a plain HTTP request; --no-wait prints the queued receipt.
   const defaultWait = command === 'wait' || command === 'call' && !noWait ? defaultCallWaitMs : undefined;
-  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros };
+  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths };
 }
 
 function unsuccessful(receipt: InvocationReceipt) {
@@ -82,21 +105,21 @@ export function settled(receipt: InvocationReceipt) {
   return !['queued', 'executing', 'waiting'].includes(receipt.state) &&
     !(receipt.state === 'succeeded' && mediaWaitState(receipt.result) === 'pending');
 }
-export function cliRecoveryCommand(args: string[], invocation: readonly string[] = ['o11']) {
-  const windows = process.platform === 'win32';
-  const quote = (value: string) => /^[a-zA-Z0-9_-]+$/.test(value) ? value : `'${value.replaceAll("'", windows ? "''" : "'\\''")}'`;
-  return (windows ? '& ' : '') + [...invocation, ...args].map(quote).join(' ');
-}
 /** runIdSupplied is false when this process made up its own run ID, so later calls cannot share it unless told. */
-export type ExecutionContext = { profile?: string; cardId?: string; runId: string; runIdSupplied?: boolean; invocation?: readonly string[] };
+export type ExecutionContext = RecoveryContext & { runId: string; runIdSupplied?: boolean };
+type ResumeOptions = Partial<ReturnType<typeof executionArguments>>;
 function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'runId'>, context: ExecutionContext,
-  options: { timeoutMs?: number; output?: string; receipt?: string; detailed?: boolean; overwrite?: boolean; hit?: HitRule }) {
+  options: ResumeOptions) {
   const cardId = reference.cardId ?? context.cardId;
   const runId = reference.runId ?? context.runId;
   return cliRecoveryCommand([...(context.profile ? ['--profile', context.profile] : []),
     // A wait shorter than the default would time out again for an agent that follows this command.
     'status', reference.id, '--wait', ...(options.timeoutMs && options.timeoutMs > defaultCallWaitMs ? [String(Math.ceil(options.timeoutMs / 1000))] : []),
     ...(options.output ? ['--output', options.output, ...(options.overwrite ? ['--overwrite'] : [])] : []),
+    ...(options.page?.resultPath !== undefined ? ['--result-path', options.page.resultPath] : []),
+    ...(options.extraPaths ?? []).flatMap(path => ['--result-path', path]),
+    ...(options.page?.resultFind !== undefined ? ['--result-find', options.page.resultFind] : []),
+    ...(options.page?.resultOffset !== undefined ? ['--result-offset', String(options.page.resultOffset)] : []),
     // The picked-up call rewrites the same receipt, so a scheduler keeps reading one file.
     ...(options.receipt ? ['--receipt', options.receipt] : []),
     ...(options.detailed ? ['--detailed'] : []),
@@ -108,9 +131,8 @@ function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'run
  * Running calls are checked again with the same ID. A call held for a person's approval gets the same command,
  * but only as its resume step: waiting before the approval would just return the held receipt again.
  */
-export function invocationFollowup(receipt: InvocationReceipt, context: ExecutionContext, output?: string, detailed?: boolean, overwrite?: boolean, hit?: HitRule,
-  receiptFile?: string): Followup {
-  const command = () => resumeCommand(receipt, context, { output, detailed, overwrite, hit, receipt: receiptFile });
+export function invocationFollowup(receipt: InvocationReceipt, context: ExecutionContext, options: ResumeOptions = {}): Followup {
+  const command = () => resumeCommand(receipt, context, options);
   if (receipt.state === 'awaiting_approval') return { wait: { outcome: 'action_required', resumeCommand: command() } };
   return settled(receipt) ? {} : { nextCommand: command() };
 }
@@ -197,9 +219,10 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
           // A definite refusal for an ID this command did not submit (none, or not this card's): waiting again cannot help.
           if (!original && error instanceof ToolClientError && [401, 403, 404].includes(error.status)) throw error;
           const ambiguous = error instanceof ToolClientError && error.status === 409 && invocationShortIdSchema.safeParse(id).success;
-          const followup: Followup = { wait: { outcome: 'action_required',
-              message: ambiguous ? 'This short ID matches more than one call. Use the full ID from its receipt or history.'
-                : 'Could not read this invocation. Check access to its card and wait again with the same ID.' } };
+          const followup: Followup = { wait: ambiguous
+            ? { outcome: 'action_required', message: 'This short ID matches more than one call. Use the full ID from its receipt or history.' }
+            : { outcome: 'action_required', message: 'Could not read this invocation. Check access to its card, then resume with the same ID.',
+              resumeCommand: resumeCommand(original ?? { id }, context, options) } };
           const outputFile = options.output ? { path: options.output, saved: false } : undefined;
           return { result: outputFile && !options.detailed ? { ...(original?.shortId ? { shortId: original.shortId } : {}),
             ...outputSummary(id, original, idempotencyKey, followup, outputFile) }
@@ -215,7 +238,7 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
     const nextCommand = outcome === 'timed_out' ? resume : undefined;
     const followup: Followup = outcome
       ? { wait: { outcome, ...(resume ? { resumeCommand: resume } : {}) }, ...(nextCommand ? { nextCommand } : {}) }
-      : receipt ? invocationFollowup(receipt, context, options.output, options.detailed, options.overwrite, options.hit, options.receipt) : {};
+      : receipt ? invocationFollowup(receipt, context, options) : {};
     // First in the receipt so an agent sees it before the result: one run ID per task gives one total.
     const runHint = command === 'call' && context.runIdSupplied === false && reference.runId ? { runHint:
       `Group this task: export O11_RUN_ID=${reference.runId} (or pass --run-id ${reference.runId}) on later calls, then o11 run-status ${reference.runId} totals them.` } : {};
@@ -234,22 +257,35 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
     const result = { ...(shortId ? { shortId } : {}), ...runHint, ...(visible ?? { id }), ...judged, ...(idempotencyKey ? { idempotencyKey } : {}), ...followup };
     let exitCode = decides ? (verdict.hit ? 0 : noHitExitCode)
       : outcome && outcome !== 'completed' || receipt && unsuccessful(receipt) || options.hit !== undefined && !verdict ? 2 : 0;
+    // Use the existing authorized status read even on servers predating result pages. Never invoke a provider here.
+    if (options.page && receipt && !resume && settled(receipt) && (receipt.result != null || receipt.state === 'succeeded')) {
+      const info = { ...reference, shortId, ...judged, state: receipt.state, billedMicros: receipt.billedMicros, error: receipt.error };
+      if (options.extraPaths.length) {
+        const payload = receipt.result;
+        const resultPages = [options.page.resultPath!, ...options.extraPaths].map(resultPath =>
+          ({ ...resultPage(payload, { resultPath }), resultPath }));
+        return { result: { ...info, resultPages }, exitCode: resultPages.some(page => 'error' in page) ? 2 : exitCode };
+      }
+      const page = resultPage(receipt.result, options.page);
+      return { result: { ...info, resultPage: page }, exitCode: 'error' in page ? 2 : exitCode };
+    }
     // A large result goes to a new file, including --detailed, so one read of stdout stays valid JSON.
     if (!options.output && receipt && settled(receipt) && receipt.result != null) {
       const file = await saveLargeResult(receipt.result, shortId ?? reference.id);
       if (file) {
-        if (options.detailed) return { result: spilledResult(result, file, receipt.result), exitCode };
-        return { result: { ...(shortId ? { shortId } : {}), ...lead,
-          ...outputSummary(reference.id, receipt, idempotencyKey, followup, { path: file.path, saved: true }),
-          resultBytes: file.bytes, resultPreview: resultPreview(receipt.result),
-          note: largeResultNote(file.path, file.bytes) }, exitCode };
+        if (options.detailed) return { result: spilledResult(result, file, receipt.result, context), exitCode };
+        return { result: spilledResult({ ...(shortId ? { shortId } : {}), ...lead,
+          ...outputSummary(reference.id, receipt, idempotencyKey, followup, { path: file.path, saved: true }) }, file, receipt.result,
+          { ...context, cardId: reference.cardId ?? context.cardId }), exitCode };
       }
     }
     if (output && options.output) {
-      let error: string | undefined;
+      let error: string | undefined, outputBytes = 0;
       if (receipt && ['succeeded', 'failed', 'cancelled'].includes(receipt.state) && settled(receipt) && receipt.result !== undefined && receipt.result !== null) {
         try {
-          await output.writeFile(JSON.stringify(receipt.result, null, 2) + '\n');
+          const text = JSON.stringify(receipt.result, null, 2) + '\n';
+          if (options.detailed) outputBytes = Buffer.byteLength(text);
+          await output.writeFile(text);
           // --overwrite wrote a sibling file; it replaces the old one only now, so a failed call keeps it.
           if (reservation && reservation.path !== options.output) { await output.close(); closed = true; await rename(reservation.path, options.output); }
           saved = true;
@@ -259,9 +295,8 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
       const outputFile = { path: options.output, saved, ...(error ? { error } : {}) };
       const printed = { ...result, outputFile };
       const payload = receipt?.result;
-      const encoded = JSON.stringify(payload);
-      if (options.detailed && saved && payload != null && encoded && encoded.length > inlineResultBytes)
-        return { result: spilledResult(printed, { path: options.output, bytes: Buffer.byteLength(JSON.stringify(payload, null, 2) + '\n') }, payload), exitCode };
+      if (saved && outputBytes > inlineResultBytes && Buffer.byteLength(JSON.stringify(payload)) > inlineResultBytes)
+        return { result: spilledResult(printed, { path: options.output, bytes: outputBytes }, payload, context), exitCode };
       return { result: options.detailed ? printed
         : { ...(shortId ? { shortId } : {}), ...lead, ...outputSummary(reference.id, receipt ?? original, idempotencyKey, followup, outputFile) }, exitCode };
     }

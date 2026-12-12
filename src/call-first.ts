@@ -1,4 +1,4 @@
-import { callHit, openCallStates, type CallFirstResult, type callFirstSchema } from "./contracts/call-first.js";
+import { callHit, isFinalCallState, type CallFirstResult, type callFirstSchema } from "./contracts/call-first.js";
 import type { InvocationReceipt } from "./contracts/receipts.js";
 import type { z } from "zod";
 import type { InvocationWaitOptions, InvocationWaitResult } from "./invocation-wait.js";
@@ -51,7 +51,8 @@ export async function callFirstToEnd(client: CallFirstClient, request: CallFirst
     const waited = await client.waitForInvocationResult(pending.id, { timeoutMs: left, holdSeconds: pending.waitSeconds }).catch(() => undefined);
     const receipt = waited?.receipt;
     // A call that can still finish (running, held, state unknown) is not a miss: the later steps stay unsent.
-    if (!receipt || waited.outcome !== "completed" || openCallStates.includes(receipt.state)) return { ...answer, ...merged() };
+    if (!receipt || waited.outcome !== "completed" || receipt.id !== pending.id || !isFinalCallState(receipt.state))
+      return { ...answer, ...merged() };
     if (typeof receipt.billedMicros === "string" && /^\d+$/.test(receipt.billedMicros)) fresh += BigInt(receipt.billedMicros);
     const verdict = callHit(receipt, pending.hit);
     steps.set(index, { step: index, tool: steps.get(index)?.tool ?? receipt.toolId,

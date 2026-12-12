@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { sandboxArguments, sandboxUsage } from './cli-sandbox.js';
+import { sandboxArguments } from './cli-sandbox.js';
+import { sandboxHelp } from './cli-sandbox-usage.js';
 import { cardBlockFlags, withCardBlocks } from './cli-card-blocks.js';
 import { runSandboxCommand } from './cli-sandbox-command.js';
 import { sandboxCopyArguments } from './cli-sandbox-copy.js';
@@ -10,6 +11,7 @@ import { compiledCli, selfInvocation } from './cli-update.js';
 import { z } from "zod";
 import { ToolClient, ToolClientError, ToolCallError, TopUpRequestError, SandboxRequestError } from './client.js';
 import { discoveryPageSize, publicOperationSchemas, routeRefusalReasons } from './contracts/public-api.js';
+import { discoveryInputNames } from './contracts/receipts.js';
 import { reportOperationSchemas } from './contracts/reports.js';
 import { readConfig, saveConfig, clearConfig, profileTokenProvider } from './config.js';
 import { readFile, open, readlink, realpath, unlink } from 'node:fs/promises';
@@ -18,7 +20,7 @@ import { homedir } from 'node:os';
 import { version } from '../package.json';
 import { browserLogin, keyStdinOptions, manualBrowserLogin } from './browser-login.js';
 import { profileKind, startCliTelemetry } from './cli-telemetry.js';
-import { LoginFailedError } from './login-errors.js';
+import { LoginFailedError, NotLoggedInError } from './login-errors.js';
 import { fundingLinks, fundingNextStep } from './cli-funding-links.js';
 import { managementOperationSchemas } from './contracts/agent-permissions.js';
 import { searchArguments } from './cli-search.js';
@@ -29,9 +31,9 @@ import { presentLargeResult } from './cli-result-file.js';
 import { commandHelp, commandSynopsis, compactInspection, inspectArguments, isWalletCommand, unknownCommand } from './cli-help.js';
 import { executeQuote, quoteArguments } from './cli-call.js';
 import { resourceArguments, resourceCommand } from './cli-resources.js';
-import { accountsArguments, connectionsArguments, runAccounts, topUpArguments } from './cli-wallet.js';
+import { accountsArguments, connectionsArguments, runAccounts } from './cli-wallet.js';
 import { teamArguments } from './cli-team.js';
-import { executeTopUp } from './cli-topup.js';
+import { executeTopUp, topUpArguments } from './cli-topup.js';
 import { activeKeyProfile, keyArguments, manageKeys, selectDefaultCredentials, forgetKeyLabel } from './cli-keys.js';
 import { fileReport, reportArguments, ReportSubmissionError, sendWaitingReports } from './cli-report.js';
 import { batchReportHint, errorReportHint, firstReportHint, receiptReportHint } from './cli-report-hint.js';
@@ -50,6 +52,8 @@ import { runSettings, settingsArguments } from './cli-settings.js';
 let command: string | undefined;
 let args: string[] = [];
 let profile: string | undefined;
+let cardId: string | undefined;
+let jsonOutput = false;
 let runId: string | undefined;
 // The wallet this command talks to; funding links from errors are printed only when they point at it.
 let walletOrigin: string | undefined;
@@ -414,7 +418,7 @@ function safeHttpError(error: ToolClientError) {
   const said = message ? `${message}${typeof reason === 'string' && routeRefusals.has(reason) ? ` (${reason})` : ''} ` : '';
   return typeof code === 'string' && Object.hasOwn(advice, code)
     ? `${head} ${said}${code === 'INVALID_INPUT' ? issueDetails(error.response) : ''}${advice[code]}${code === 'INVALID_INPUT' && !issueDetails(error.response) ? safeIssuePaths(error.response) : ''}${
-      terminal && code === 'INVALID_INPUT' && message ? ' Change the request before trying again.' : ''}`
+      terminal && code === 'INVALID_INPUT' && message ? ' Change the request before trying again.' : ''}`.trimEnd()
     : `${head} ${said}Check access, request inputs, or the existing ${command === 'purchases' ? 'purchase' : 'invocation'}.`;
 }
 /** Whether this agent loads o11's default block, for setup and doctor (default-instructions.ts). */
@@ -424,7 +428,34 @@ async function defaultInstructions() {
   return defaultInstructionsCheck(agent.host === 'terminal' || agent.host === 'script' ? undefined : agent.host);
 }
 // The wallet API applies publicFacing to every response and error it sends, so the CLI prints them as received.
-function print(value: unknown, detailed = false) { console.log(JSON.stringify(value, null, detailed ? 2 : undefined)); }
+// Bun can leave stdout nonblocking after an isTTY check. A single console.log then loses the
+// tail of a large piped response. The stdout stream queues partial writes until the reader catches up.
+function printLine(line: string) {
+  const stream = process.stdout;
+  if (process.platform === 'win32' || stream.isTTY) {
+    stream.write(line + '\n');
+    return;
+  }
+  // A downstream reader such as head can close early. Keep the Unix SIGPIPE status so
+  // callers using pipefail can distinguish partial output from a complete document.
+  function failed(error: NodeJS.ErrnoException) {
+    if (error.code === 'EPIPE') process.exit(141);
+    throw error;
+  }
+  stream.once('error', failed);
+  try {
+    stream.write(line + '\n', error => {
+      // On failure the stream emits error after this callback, removing the once listener.
+      if (!error) stream.off('error', failed);
+    });
+  } catch (error) {
+    stream.off('error', failed);
+    throw error;
+  }
+}
+function print(value: unknown, detailed = false) {
+  printLine(JSON.stringify(value, null, detailed ? 2 : undefined));
+}
 
 // Anonymous install count, once per version; it runs beside the command and never prints or fails it (cli-install.ts).
 const installReport = import('./cli-install.js').then(({ reportInstall }) => reportInstall(version)).catch(() => undefined);
@@ -433,7 +464,7 @@ const telemetry = startCliTelemetry(version, process.argv.slice(2), isWalletComm
 try {
   const values = process.argv.slice(2);
   const selected: string[] = [];
-  let cardId: string | undefined, profileFlag = false;
+  let profileFlag = false;
   for (let index = 0; index < values.length; index++) {
     if (values[index] === "--") { selected.push(...values.slice(index)); break; }
     if (values[index] === '--card' && selected.length === 0) {
@@ -458,7 +489,7 @@ try {
   [command, ...args] = selected;
   const delimiterAt = args.indexOf('--');
   const beforeArgs = delimiterAt < 0 ? args : args.slice(0, delimiterAt);
-  const jsonOutput = beforeArgs.includes('-j') || beforeArgs.includes('--json');
+  jsonOutput = beforeArgs.includes('-j') || beforeArgs.includes('--json');
   args = [...beforeArgs.filter(value => value !== '-j' && value !== '--json'), ...(delimiterAt < 0 ? [] : args.slice(delimiterAt))];
   if (command === 'wallet') [command, ...args] = args;
   telemetry.command(command, args);
@@ -489,7 +520,9 @@ try {
   const asksHelp = ownArgs.includes('--help') || ownArgs.includes('-h');
   // A report that starts with words is a report even when the words include -h; one that starts with a flag asks for help.
   const helpFlag = command === 'report' ? asksHelp && ownArgs[0]!.startsWith('-') : asksHelp;
-  const help = command !== 'ostack' && (rootHelp || helpFlag);
+  // Text help works before sign-in. JSON and provider help still use the server contract.
+  const sandboxIndex = command === 'sandbox' && !jsonOutput && (args.length === 0 || args.length === 1 && args[0] === 'help');
+  const help = command !== 'ostack' && (rootHelp || helpFlag || sandboxIndex);
   if (!help) validateArguments();
   telemetry.running();
   let cliUpdate: import('./cli-update.js').CliUpdateCheck | undefined;
@@ -509,7 +542,7 @@ try {
     }
   }
   if (help) {
-    console.log(helpTarget === 'sandbox' ? sandboxUsage : commandHelp(program, helpTarget, args));
+    printLine(helpTarget === 'sandbox' ? sandboxHelp(command === 'help' ? ownArgs.slice(1) : ownArgs) : commandHelp(program, helpTarget, args));
     if (helpTarget === 'sandbox' && ownArgs.includes('--provider')) { const config = await readConfig(profile); const client = new ToolClient({ ...config, cardId, runId, tokenProvider: profileTokenProvider(profile, config) }); print(await client.sandbox({ action: 'help', provider: (await import('./contracts/sandboxes.js')).sandboxProviderSchema.parse(ownArgs[ownArgs.indexOf('--provider') + 1]) })); }
   } else if (command === '--version' || command === 'version') {
     print({ product: 'wallet', package: '@o11/sdk', version });
@@ -549,12 +582,15 @@ try {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     if (cardId) throw new Error('Use ostack without --card. Runs use the card your login allows.');
     const { ostackCommand } = await import('./cli-ostack.js');
-    process.exitCode = await ostackCommand(args, profile);
+    // ostack prints its own failure; its stable code is what telemetry keeps.
+    process.exitCode = await ostackCommand(args, profile, code => telemetry.ostackFailed(code));
   } else if (command === 'mcp') {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     if (cardId || runId) throw new Error('Use mcp with --profile only; pass cardId and runId in tool arguments.');
     const { serveMcp } = await import('./mcp.js');
-    await serveMcp(profile);
+    // A bridge that fell back to feedback only keeps running (exit 0); its event still says why.
+    const { degraded } = await serveMcp(profile);
+    if (degraded !== undefined) telemetry.failed(degraded);
   } else if (command === 'login') {
     const emailCode = args.includes('--code-stdin') || args.includes('--email');
     const mcpCode = args.includes('--mcp');
@@ -677,7 +713,8 @@ try {
         else {
           // id matches --detailed items[].id; endpoint_id stays for existing parsers.
           const page = await client.findToolsCompact(query, options);
-          result = { ...page, results: page.results.map(row => ({ id: row.endpoint_id, ...row })) };
+          result = { ...page, results: page.results.map(({ requiredInputs, ...row }) =>
+            ({ id: row.endpoint_id, ...row, ...discoveryInputNames(requiredInputs) })) };
         }
         break;
       }
@@ -703,7 +740,7 @@ try {
         const request = publicOperationSchemas.invoke.parse(await jsonInput());
         const receipt = await client.invoke(request);
         const printed = { ...receipt, ...invocationFollowup(receipt, { ...executionContext, runId: request.runId ?? client.runId }), ...receiptReportHint(profileCli(), receipt) };
-        result = await presentLargeResult(printed, receipt.shortId ?? receipt.id);
+        result = await presentLargeResult(printed, receipt.shortId ?? receipt.id, executionContext);
         break;
       }
       case 'call': case 'status': case 'wait': {
@@ -800,7 +837,12 @@ try {
 } catch (error) {
   telemetry.failed(error); telemetry.loginFailed(error);
   // Provider and transport errors may contain credentials. Never echo raw bodies.
-  if (error instanceof SandboxRequestError) { const cause = error.cause; printError(JSON.stringify({ error: "SANDBOX_REQUEST_FAILED", requestId: error.requestId, message: cause instanceof ToolClientError ? sandboxHttpError(cause) : error.message }));
+  if (error instanceof NotLoggedInError && (command === 'setup' || command === 'doctor')) {
+    const { signedOutSetup } = await import('./setup.js');
+    const status = signedOutSetup(profileCli(), profile, cardId, args.includes('--verify-mcp'));
+    if (jsonOutput) print(status);
+    else console.error(status.message);
+  } else if (error instanceof SandboxRequestError) { const cause = error.cause; printError(JSON.stringify({ error: "SANDBOX_REQUEST_FAILED", requestId: error.requestId, message: cause instanceof ToolClientError ? sandboxHttpError(cause) : error.message }));
   } else if (error instanceof ReportSubmissionError) {
     // Preserve locally generated recovery paths; token-pattern redaction can corrupt valid directory names.
     const details = JSON.stringify({ ...error.details, message: redactError(error.message) });
@@ -812,7 +854,8 @@ try {
       && typeof cause.response.error === 'string' && /^[A-Z_]{1,80}$/.test(cause.response.error) ? cause.response.error : 'CHECKOUT_FAILED';
     printError(JSON.stringify({ error: code, requestId: error.requestId, reason: error.reason,
       ...(error.fields?.length ? { fields: error.fields } : {}),
-      message: cause instanceof ToolClientError && code === 'NOT_CONFIGURED' ? 'Card funding is unavailable for this wallet.'
+      message: command === 'topup' && args[0] === 'status' ? 'Payment status unavailable. Check the same request ID again.'
+        : cause instanceof ToolClientError && code === 'NOT_CONFIGURED' ? 'Card funding is unavailable for this wallet.'
         : 'Checkout was not confirmed. Retry the same amount with --request-id to recover the existing checkout.',
       ...(cause instanceof ToolClientError ? { status: cause.status } : {}) }));
   } else if (error instanceof ToolCallError || error instanceof PurchaseRequestError) {

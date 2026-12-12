@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { CallStreamError } from "./call-stream.js";
-import { ToolCallError, ToolClientError, TopUpRequestError } from "./client-errors.js";
+import { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError } from "./client-errors.js";
 import { purchaseActions, PurchaseRequestError } from "./cli-purchases.js";
 import { InvocationWaitTimeoutError } from "./invocation-wait.js";
 import { TokenNotRenewableError } from "./token-provider.js";
 import { EmailLoginError } from "./email-login.js";
-import { LoginFailedError, NotLoggedInError, type LoginFailureReason } from "./login-errors.js";
+import { AccessEndedError, CredentialSourceError, LoginFailedError, NotLoggedInError, type LoginFailureReason } from "./login-errors.js";
 import { loginFailureDetails, networkErrorCode } from "./login-failure-details.js";
 import { ciProviderFrom, isSet, type AgentHost } from "./agent-host.js";
 import { isReportCommand, reportCodeForClass, reportFailureProperties } from "./cli-report-telemetry.js";
@@ -80,7 +80,8 @@ export function runEnvironment(env: Env, tty: { stdin: boolean; stdout: boolean 
 /** The ToolClientError behind a wrapped failure, or the error itself. An abort with a typed reason (Ctrl-C during
  * sign-in rejects the poll's delay with an AbortError whose cause is that reason) counts as the reason. */
 function walletError(error: unknown): unknown {
-  if (error instanceof ToolCallError || error instanceof TopUpRequestError || error instanceof PurchaseRequestError) return walletError(error.cause);
+  if (error instanceof ToolCallError || error instanceof TopUpRequestError || error instanceof PurchaseRequestError || error instanceof SandboxRequestError)
+    return walletError(error.cause);
   if (error instanceof Error && error.name === "AbortError" && error.cause instanceof LoginFailedError) return error.cause;
   return error;
 }
@@ -115,9 +116,11 @@ function classifyCause(error: unknown, phase: "parse" | "run") {
       ...(trace?.requestId && uuid.safeParse(trace.requestId).success ? { request_id: trace.requestId.toLowerCase() } : {}),
       ...(trace?.callId ? { call_id: trace.callId } : {}) };
   }
-  const errorClass: CliErrorClass = cause instanceof z.ZodError || phase === "parse" && cause instanceof Error && !(cause instanceof NotLoggedInError) ? "validation"
-    : cause instanceof NotLoggedInError ? "not_logged_in"
-    : cause instanceof TokenNotRenewableError ? "auth"
+  const signIn = cause instanceof NotLoggedInError || cause instanceof CredentialSourceError || cause instanceof AccessEndedError;
+  const errorClass: CliErrorClass = cause instanceof z.ZodError || phase === "parse" && cause instanceof Error && !signIn ? "validation"
+    : cause instanceof NotLoggedInError || cause instanceof CredentialSourceError ? "not_logged_in"
+    // Saved access the wallet refused or that stopped renewing: `o11 login --reauth` is the way back.
+    : cause instanceof TokenNotRenewableError || cause instanceof AccessEndedError ? "auth"
     : cause instanceof InvocationWaitTimeoutError ? "wait_timeout"
     : cause instanceof LoginFailedError ? loginErrorClass[cause.reason]
     : cause instanceof DOMException && cause.name === "AbortError" ? "cancelled"
@@ -126,6 +129,15 @@ function classifyCause(error: unknown, phase: "parse" | "run") {
     : "unknown";
   const network = networkErrorCode(cause) ?? (cause instanceof DOMException && cause.name === "TimeoutError" ? "timeout" : undefined);
   return { error_class: errorClass, ...(network ? { network_error: network } : {}) };
+}
+
+/** ostack and kit failures: their stable code (OstackError.code), upper-cased to the wallet's code shape, and a class. */
+const ostackClasses: Record<string, CliErrorClass> = { not_signed_in: "not_logged_in", offline: "network", update_cli: "update_required",
+  not_found: "not_found", file_not_found: "not_found", invalid_flag: "validation", invalid_input: "validation", invalid_argument: "validation",
+  missing_flag: "validation", missing_argument: "validation", unknown_flag: "validation", unknown_command: "validation", feature_not_available: "not_configured" };
+export function ostackFailureProperties(code: string): { error_class: CliErrorClass; error_code?: string } {
+  const upper = code.toUpperCase();
+  return { error_class: ostackClasses[code] ?? "unknown", ...(/^[A-Z_]{1,80}$/.test(upper) ? { error_code: upper } : {}) };
 }
 
 const credentialCode = (response: unknown) => typeof response === "object" && response !== null && "code" in response

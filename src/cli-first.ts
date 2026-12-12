@@ -165,7 +165,7 @@ export async function runFirst(client: FirstClient, values: string[], context: C
   // A saved hit must not print again inside its own step's receipt (--detailed with a wallet that still repeats it).
   const spilled = file ? { ...shown, steps: shown.steps.map(step => step.step === result.hitStep ? compactSteps({ ...result, steps: [step] }).steps[0]! : step) } : shown;
   const printed = { exit, ...(answer === undefined ? {} : { hitValue: answer }),
-    ...(file ? spilledResult(spilled, { ...file, path: resolve(file.path) }, result.result) : shown) };
+    ...(file ? spilledResult(spilled, { ...file, path: resolve(file.path) }, result.result, context) : shown) };
   // The same list under the same key goes on from a step still open, or from one a temporary fault stopped.
   const resumable = exit === 'pending' || exit === 'stopped' && result.stopped?.reason === 'retryable';
   if (!resumable) return { result: printed, exitCode };

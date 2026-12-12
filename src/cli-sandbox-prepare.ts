@@ -8,6 +8,19 @@ import type { SandboxInput, SandboxResult } from './contracts/sandboxes.js';
 type SandboxClient = { sandbox(input: SandboxInput): Promise<SandboxResult> };
 const notRunning = new Set(['stopped', 'failed', 'deleted', 'paused', 'archived']);
 
+/** The calling agent runs commands from here. No credential probes, login transfer or guest bootstrap. */
+export function shellOnlyArguments(args: string[]) {
+  const end = args.includes('--') ? args.indexOf('--') : args.length;
+  const own = args.slice(0, end);
+  const switches = own.filter(word => word === '--shell-only' || word.startsWith('--shell-only='));
+  if (!switches.length) return;
+  if (switches.length !== 1 || switches[0] !== '--shell-only' || !['create', 'get-or-create'].includes(own[0] ?? ''))
+    throw new Error('Use --shell-only once, without a value, with create or get-or-create');
+  if (own.some(word => /^--(?:prepare|sign-in-later|login|agents?|claude-version|codex-version|[a-z-]+-(?:key|token)-file|approve|renew|code)(?:=|$)/.test(word)))
+    throw new Error('Use --shell-only without preparation, agent or login options');
+  return own.filter(word => word !== '--shell-only' && word !== '--no-prepare').concat(args.slice(end));
+}
+
 export function prepareArguments(args: string[]) {
   const end = args.includes('--') ? args.indexOf('--') : args.length;
   const own = args.slice(0, end);

@@ -28,8 +28,8 @@ export { InvocationWaitTimeoutError } from "./invocation-wait.js";
 import { waitForTopUp, type TopUpWaitOptions } from "./topup-wait.js";
 export { type TopUpStatus, type TopUpWaitOptions, type TopUpWaitResult } from "./topup-wait.js";
 import { connectionSummarySchema } from "./contracts/provider-authorization.js";
-import { ToolCallError, ToolClientError, TopUpRequestError, type TopUpFailureField } from "./client-errors.js";
-export { ToolCallError, ToolClientError, TopUpRequestError } from "./client-errors.js";
+import { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError, type TopUpFailureField } from "./client-errors.js";
+export { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError } from "./client-errors.js";
 import { serializedTokenProvider, TokenNotRenewableError, type AccessTokenProvider } from "./token-provider.js";
 import { sandboxRelayDownload } from "./client-sandbox-download.js";
 import { lostSubmission, streamToolCall, type StreamToolOptions } from "./call-streamed.js";
@@ -73,12 +73,6 @@ export type HitVerdict = ReturnType<typeof callHit>;
 export const defaultCallWaitMs = 600_000;
 /** waitMs: 0 answers at once; reattach: false stops after the first answer; onPending sees a running call's receipt. */
 export type CallWaitOptions = { waitMs?: number; reattach?: boolean; onPending?: (receipt: InvocationReceipt) => void };
-export class SandboxRequestError extends Error {
-  constructor(public readonly requestId: string, public readonly cause: unknown) {
-    super('Sandbox request was not confirmed. Inspect the operation using its request ID before issuing another mutation.');
-    this.name = 'SandboxRequestError';
-  }
-}
 const running = (receipt: InvocationReceipt) => ['queued', 'executing', 'waiting'].includes(receipt.state) ||
   receipt.state === 'succeeded' && mediaWaitState(receipt.result) === 'pending';
 /** A finished call sent with a hit rule carries the verdict, computed with the wallet's own rule code. */

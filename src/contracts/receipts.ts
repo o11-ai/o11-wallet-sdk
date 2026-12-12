@@ -83,6 +83,20 @@ export const balanceSchema = z.object({
 });
 const discoveryMatchingSchema = z.object({ method: z.literal("capability_rewrite"), query: z.string() });
 
+/** Compact discovery labels include a transport location. Agents pass the field name to call. */
+export function discoveryInputNames(raw: unknown): { requiredInputs?: string[]; inspectForInputs?: true } {
+  if (!Array.isArray(raw) || !raw.length) return {};
+  const names = new Set<string>();
+  for (const field of raw) {
+    if (typeof field !== "string" || field.startsWith("headers.")) return { inspectForInputs: true };
+    const name = field.replace(/^(?:body|queryParams|pathParams)\./, "");
+    // A shared name in two locations cannot be expressed as a single flat field.
+    if (!name || names.has(name)) return { inspectForInputs: true };
+    names.add(name);
+  }
+  return { requiredInputs: [...names] };
+}
+
 const discoveryRoutesSchema = z.array(z.object({ endpoint_id: z.string(), name: z.string(), summary: z.string(), auto_route: z.boolean() })).optional();
 /** The judge tool, when the query asks to judge, score or label rows: a pointer beside the results, not one of them. */
 const discoverySuggestedSchema = z.array(z.object({ endpoint_id: z.string(), name: z.string(), summary: z.string() })).optional();
@@ -101,6 +115,7 @@ export const compactDiscoverySchema = z.object({
     samples: z.number().int().nonnegative().nullable(),
     usable_rate: z.number().min(0).max(1).nullable().optional(),
     usable_samples: z.number().int().nonnegative().nullable().optional(),
+    requiredInputs: z.array(z.string()).max(6).optional(), write: z.boolean().optional(), recurring: z.boolean().optional(),
   })),
   cursor: z.string().optional(),
   access: z.object({ availableToolCount: z.number().int().nonnegative(), unavailableToolIds: z.array(z.string()) }).optional(),

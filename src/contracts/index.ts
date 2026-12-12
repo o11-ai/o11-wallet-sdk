@@ -119,6 +119,8 @@ export interface ToolDefinition {
     unavailableReason?: string;
     unit?: string;
     rates?: z.infer<typeof tariffRateSchema>[];
+    rateAlternatives?: boolean;
+    serviceFeeBps?: number;
     /** `$0.01–$0.03 (avg $0.0233)` or `$0.01` (./price-range-text); set where the response read billed history. */
     priceText?: string;
     priceMinMicros?: string;
@@ -270,6 +272,8 @@ export const toolDefinitionSchema: z.ZodType<ToolDefinition> = z
       unavailableReason: z.string().optional(),
       unit: z.string().optional(),
       rates: z.array(tariffRateSchema).optional(),
+      rateAlternatives: z.boolean().optional(),
+      serviceFeeBps: z.number().int().nonnegative().optional(),
       ...priceRangeShape,
     }),
     lifecycle: z.enum([

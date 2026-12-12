@@ -30,8 +30,8 @@ export class NotLoggedInError extends Error {
 
 /** Saved access stopped renewing (ended, or its last refresh is unknown): `o11 login --reauth` is the way back. */
 export class AccessEndedError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "AccessEndedError";
   }
 }

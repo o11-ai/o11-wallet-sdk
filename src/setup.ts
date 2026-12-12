@@ -1,5 +1,26 @@
 import { onboardingStarterPrompts, onboardingCompletionInstructions } from './contracts/onboarding.js';
 import type { ToolClient } from './client.js';
+import { productionWalletOrigin } from './access-tokens.js';
+
+/** A clean install can explain its next step without starting a login or choosing a different profile. */
+export function signedOutSetup(cli: string, profile?: string, cardId?: string, verifyMcp = false) {
+  const verifyCommand = `${cli} setup${verifyMcp ? ' --verify-mcp' : ''}${cardId ? ' --card ' + cardId : ''}`;
+  const status = { schemaVersion: 1, status: 'action_required', connected: false, ready: false,
+    ...(profile ? { profile } : {}), verifyCommand };
+  if (!profile && (process.env.O11_TOOLS_URL || process.env.O11_API_KEY)) {
+    return { ...status, nextAction: 'check_environment',
+      message: `Set both O11_TOOLS_URL and O11_API_KEY, or unset both. Then run ${verifyCommand}.` };
+  }
+  const login = `${cli} login --server ${productionWalletOrigin}`;
+  const nextCommand = `${login} --email EMAIL`;
+  const codeCommand = `${login} --code-stdin`;
+  const keyCommand = `${login} --key-stdin`;
+  return { ...status, nextAction: 'sign_in', nextCommand, codeCommand, keyCommand,
+    message: `Sign in to o11. Replace EMAIL with your address. If you use another wallet, use its origin in every login command.\n` +
+      `${nextCommand}\nPass the six-digit code on stdin to ${codeCommand}\n` +
+      `If you already have a setup key, skip email and pass the key on stdin to ${keyCommand}\n` +
+      `Check access with ${verifyCommand}.` };
+}
 
 export type BridgeCheck = { status: 'verified' | 'failed' | 'skipped'; message?: string };
 /** Read-only checks. Host-session availability and successful provider execution need separate evidence. */

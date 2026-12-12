@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formatMoney, withOpenRouterTopUp } from './contracts/money.js';
 import { AvatarStepFailed, AvatarStepPending, getCapture, step, type AvatarDeps, type Capture } from './avatar-steps.js';
 import { costGateDollars, videoKey, videoWaitMs, type VideoOptions, type VideoOutcome } from './avatar-captions.js';
 
@@ -9,15 +10,14 @@ export type Avatar6Model = keyof typeof avatar6Models;
 export const defaultAvatar6Model: Avatar6Model = 'avatar-6-turbo';
 export const avatar6Resolutions = ['1080p', '2K'] as const;
 export type Avatar6Resolution = typeof avatar6Resolutions[number];
-/** OpenRouter's published dollars per second of video (tool-connectors catalog/openrouter-video-snapshot.json); the wallet charges OpenRouter's reported cost. */
-const ratePerSecond: Record<Avatar6Model, Record<Avatar6Resolution, number>> = {
-  'avatar-6': { '1080p': 0.1, '2K': 0.145 }, 'avatar-6-turbo': { '1080p': 0.05, '2K': 0.0875 } };
+/** Supplier micros per second from the OpenRouter video snapshot. */
+const microsPerSecond: Record<Avatar6Model, Record<Avatar6Resolution, number>> = {
+  'avatar-6': { '1080p': 100_000, '2K': 145_000 }, 'avatar-6-turbo': { '1080p': 50_000, '2K': 87_500 } };
 export const avatar6MaxSeconds = 300;
 /** OpenRouter fetches a reference clip by link up to 50 MB; larger takes send the portrait alone. */
 const referenceVideoBytes = 50 * 1024 * 1024;
 const videoSchema = z.looseObject({ media: z.array(z.looseObject({ downloadUrl: z.string().min(1).optional(), url: z.string().min(1).optional() })).optional(),
   artifact: z.looseObject({ url: z.string().min(1) }).optional() });
-const dollars = (amount: number) => `$${amount.toFixed(2)}`;
 
 export type Avatar6Options = VideoOptions & { model: Avatar6Model; resolution: Avatar6Resolution; expressiveness?: 'default' | 'less'; prompt?: string;
   /** --audio-seconds: the length to hold, when the clip's own length cannot be read exactly. */
@@ -74,10 +74,11 @@ export async function makeAvatar6Video(deps: AvatarDeps, options: Avatar6Options
     message: 'The speech length could not be read. Pass --audio-seconds N, the clip length in whole seconds rounded up.' } };
   if (seconds !== undefined && seconds > avatar6MaxSeconds) return { exitCode: 1, result: { ...base, audio_seconds: Math.round(seconds),
     message: `Avatar 6 videos on o11 take at most ${avatar6MaxSeconds} seconds of speech. Pass --audio FILE with a shorter clip.` } };
-  const cost = stated * ratePerSecond[options.model][options.resolution];
-  deps.notice(`The wallet holds ${dollars(cost)} for up to ${stated} seconds at ${options.resolution} and charges what OpenRouter reports for the finished video.`);
-  if (cost > costGateDollars && !options.yes) return { exitCode: 2, result: { ...base, audio_seconds: stated, estimated_cost_usd: Number(cost.toFixed(2)),
-    message: `Nothing was sent. Rerun with --yes to hold about ${dollars(cost)}, or pass a shorter clip with --audio FILE.`,
+  const micros = withOpenRouterTopUp(BigInt(stated * microsPerSecond[options.model][options.resolution]));
+  const cost = Number(micros) / 1_000_000, amount = formatMoney(String(micros));
+  deps.notice(`The wallet holds ${amount} for up to ${stated} seconds at ${options.resolution} including the 5.5% top-up fee.`);
+  if (cost > costGateDollars && !options.yes) return { exitCode: 2, result: { ...base, audio_seconds: stated, estimated_cost_usd: cost,
+    message: `Nothing was sent. Rerun with --yes to hold ${amount}, or pass a shorter clip with --audio FILE.`,
     resumeCommand: deps.command(['avatar', 'video', options.avatarId ? '--avatar-id' : '--capture-id', capture.capture_id, '--model', options.model, '--resolution', options.resolution,
       ...(options.expressiveness ? ['--expressiveness', options.expressiveness] : []), ...(options.prompt ? ['--prompt', options.prompt] : []),
       ...(options.audioPath ? ['--audio', options.audioPath] : []), ...(options.audioSeconds ? ['--audio-seconds', String(options.audioSeconds)] : []), '--yes']) } };

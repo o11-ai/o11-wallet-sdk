@@ -16,3 +16,12 @@ export function formatMoney(micros: string): string {
     .padStart(6, "0")
     .replace(/0{1,4}$/, "")}`;
 }
+
+/** Funding costs apply once to the complete USD debit, in whole wallet micros. */
+export const topUpBps = 500;
+export const openRouterTopUpBps = 550;
+type FundingRate = typeof topUpBps | typeof openRouterTopUpBps;
+const gross = (bps: FundingRate) => 10_000n + BigInt(bps);
+export const withTopUp = (micros: bigint, bps: FundingRate = topUpBps) => (micros * gross(bps) + 9_999n) / 10_000n;
+export const withOpenRouterTopUp = (micros: bigint) => withTopUp(micros, openRouterTopUpBps);
+export const beforeTopUp = (limit: bigint, bps: FundingRate = topUpBps) => limit * 10_000n / gross(bps);

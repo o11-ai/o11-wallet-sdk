@@ -305,7 +305,7 @@ function checkArguments(name: KitActionName, args: KitArgs) {
 }
 
 /** Runs `o11 kit <action> ...`. Prints JSON like every ostack command; failures go to stderr with a stable code. */
-export async function kitCommand(argv: string[], wallet: Requester): Promise<number> {
+export async function kitCommand(argv: string[], wallet: Requester, onFailure?: (code: string) => void): Promise<number> {
   const name = argv[0];
   if (!isAction(name)) return 1;
   try {
@@ -322,6 +322,7 @@ export async function kitCommand(argv: string[], wallet: Requester): Promise<num
       ? { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) }
       : { code: 'internal_error', message: error instanceof Error ? error.message : String(error) };
     process.stderr.write(`${JSON.stringify({ error: body }, null, 2)}\n`);
+    onFailure?.(body.code);
     return 1;
   }
 }

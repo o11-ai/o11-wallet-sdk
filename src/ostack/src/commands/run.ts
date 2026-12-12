@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { optional, required, type Args } from "../lib/args.js";
 import { OstackError } from "../lib/errors.js";
@@ -14,7 +14,62 @@ import { DEFAULT_AUDIENCE, enabledPlaybooks, loadWorkspace, type Workspace } fro
 import { audienceOf } from "./customize.js";
 import { effective, scheduleKey } from "./schedule.js";
 
-const STALE_HOURS = 3;
+function lockValue(lock: string, field: string): string | null {
+  try {
+    return readFileSync(join(lock, field), "utf8").trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** Move a completed run out of the scheduling lock before reporting. A retry can only address that same run. */
+function finishLocalRun(lock: string, expected: string | undefined, owner: string, recoverStart: boolean) {
+  if (expected && !VERSION_ID.test(expected)) throw new OstackError("invalid_flag", "--kit-run-id must be the id from run start.");
+  const mismatch = () => new OstackError("run_mismatch", "This run does not match the workflow, audience or signed-in member. Check the original run start result.");
+  const pending = expected && `${lock}.report-${expected}`;
+  if (pending && existsSync(pending)) {
+    if (lockValue(pending, "run-id") !== expected || lockValue(pending, "owner") !== owner) throw mismatch();
+    return { started: lockValue(pending, "started"), runId: expected, report: pending };
+  }
+  if (!existsSync(lock)) {
+    if (expected) throw mismatch();
+    return { started: null, runId: null, report: null };
+  }
+  // Claim the end before reading the id. A delayed end must never remove a newer run's lock.
+  const ending = join(lock, "ending");
+  try {
+    mkdirSync(ending);
+  } catch (error) {
+    if (["EEXIST", "ENOENT"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+      throw new OstackError("run_in_progress", "Another process is closing this run. Check its result before retrying.");
+    }
+    throw error;
+  }
+  try {
+    const started = lockValue(lock, "started");
+    const result = lockValue(lock, "run-id");
+    const runId = result || null;
+    const recordedOwner = lockValue(lock, "owner");
+    if ((recordedOwner && recordedOwner !== owner) || (expected && runId !== expected)) throw mismatch();
+    if (result === null && !recoverStart) {
+      throw new OstackError("run_in_progress", "The start has not finished. If the worker died during startup, verify it stopped and repeat run end with --recover-start.");
+    }
+    if (result !== null && recoverStart) throw mismatch();
+    if (runId) {
+      if (!VERSION_ID.test(runId)) throw mismatch();
+      if (!recordedOwner) writeFileSync(join(lock, "owner"), owner);
+      const report = `${lock}.report-${runId}`;
+      renameSync(lock, report);
+      return { started, runId, report };
+    }
+    rmSync(lock, { recursive: true, force: true });
+    return { started, runId, report: null };
+  } catch (error) {
+    rmSync(ending, { recursive: true, force: true });
+    throw error;
+  }
+}
 
 /** `--counts sent=4,drafted=2,replies=1` */
 function parseCounts(value: string | undefined): Record<string, number> | undefined {
@@ -103,6 +158,8 @@ export async function runCommand(args: Args): Promise<void> {
   const dir = join(workspace.root, ".ostack", "runs");
   const lock = join(dir, `${workflow.playbook}-${workflow.id}${audience === DEFAULT_AUDIENCE ? "" : `-${audience}`}.lock`);
   mkdirSync(dir, { recursive: true });
+  const owner = JSON.stringify([workspace.setup.origin, workspace.setup.workspace.id, workspace.setup.me.id]);
+  const end = `o11 ostack run end ${workflow.ref}${flag}`;
   if (sub === "start") {
     // A beta playbook runs only with access; the wallet refuses it too, but this stops before any work starts.
     requireAccess(workspace.setup, getPlaybook(workflow.playbook), workflow.id);
@@ -112,19 +169,15 @@ export async function runCommand(args: Args): Promise<void> {
         throw new OstackError("not_due", `${scheduleKey(workflow, audience)} runs ${describeSchedule(spec, workspace.timezone)}, and this run fired outside that. Do nothing and stop.`);
       }
     }
-    if (existsSync(lock)) {
-      const started = readFileSync(join(lock, "started"), "utf8").trim();
-      const age = (Date.now() - Date.parse(started)) / 36e5;
-      if (age < STALE_HOURS) {
-        throw new OstackError("run_in_progress", `Another ${workflow.ref} run started at ${started} and has not ended. Stop this run.`, { started_at: started });
-      }
-      rmSync(lock, { recursive: true, force: true });
-    }
     try {
       mkdirSync(lock);
-    } catch {
-      throw new OstackError("run_in_progress", `Another ${workflow.ref} run just started. Stop this run.`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      // Elapsed time alone cannot distinguish an abandoned job from a long-running sandbox.
+      const started = lockValue(lock, "started");
+      throw new OstackError("run_in_progress", `Another ${workflow.ref} run has not ended. Stop here. Only after confirming the previous worker stopped, close it with "${end}".`, { started_at: started });
     }
+    writeFileSync(join(lock, "owner"), owner);
     const at = new Date().toISOString();
     writeFileSync(join(lock, "started"), `${at}\n`);
     // What this workflow's last run recorded for the person is replaced by what this run finds.
@@ -136,7 +189,6 @@ export async function runCommand(args: Args): Promise<void> {
       recorded = (await remote().startRun({
         workflow: workflow.ref, scheduled: args.flags.scheduled === true, audience: workflow.perAudience ? audience : null,
       })).id;
-      writeFileSync(join(lock, "run-id"), `${recorded}\n`);
     } catch (error) {
       // Losing beta access stops the run; any other reporting failure lets it go ahead.
       if (error instanceof OstackError && error.code === "feature_not_available") {
@@ -145,6 +197,9 @@ export async function runCommand(args: Args): Promise<void> {
       }
       warning = `The run goes ahead but is not recorded in the wallet: ${message(error)}`;
     }
+    // Absent means start is in flight. An empty file means the run started offline.
+    writeFileSync(join(lock, "result"), `${recorded ?? ""}\n`);
+    renameSync(join(lock, "result"), join(lock, "run-id"));
     print({
       workflow: workflow.ref,
       ...(workflow.perAudience ? { audience } : {}),
@@ -155,7 +210,7 @@ export async function runCommand(args: Args): Promise<void> {
         unanswered_setup: missing,
         unanswered_note: "Nobody is present, so do not ask. Use a question's default where it has one and skip the work that needs the rest. The person's agent sees these questions on its own; record only other needs with o11 ostack run need.",
       } : {}),
-      end_with: `o11 ostack run end ${workflow.ref}${flag} --summary "<one line>" --counts sent=0,drafted=0 --template-counts '{"<version id>":{"sent":0,"replied":0,"meetings":0}}'`,
+      end_with: `${end}${recorded ? ` --kit-run-id ${recorded}` : ""} --summary "<one line>" --counts sent=0,drafted=0 --template-counts '{"<version id>":{"sent":0,"replied":0,"meetings":0}}'`,
     });
     return;
   }
@@ -163,19 +218,19 @@ export async function runCommand(args: Args): Promise<void> {
     const summary = optional(args, "summary")?.slice(0, 4000);
     const counts = parseCounts(optional(args, "counts"));
     const templateCounts = parseTemplateCounts(optional(args, "template-counts"));
-    const started = existsSync(lock) ? readFileSync(join(lock, "started"), "utf8").trim() : null;
-    const runId = existsSync(join(lock, "run-id")) ? readFileSync(join(lock, "run-id"), "utf8").trim() : null;
-    rmSync(lock, { recursive: true, force: true });
+    const { started, runId, report } = finishLocalRun(lock, optional(args, "kit-run-id"), owner, args.flags["recover-start"] === true);
     let warning: string | undefined;
-    if (runId) {
+    if (runId && report) {
       try {
         await remote().endRun({ id: runId, ...(summary ? { summary } : {}), ...(counts ? { counts } : {}), ...(templateCounts ? { templateCounts } : {}) });
       } catch (error) {
-        warning = `The run ended but its summary is not recorded in the wallet: ${message(error)}`;
+        // A lost acknowledgement can also mean the wallet already accepted the report.
+        warning = `The run ended locally. Check the wallet before retrying. If the report is missing, run "${end} --kit-run-id ${runId}" with the same summary and counts. Do not repeat the workflow. ${message(error)}`;
       }
+      if (!warning) rmSync(report, { recursive: true, force: true });
     }
     print({ workflow: workflow.ref, ...(workflow.perAudience ? { audience } : {}), started_at: started, ended_at: new Date().toISOString(), run_id: runId, ...(warning ? { warning } : {}) });
     return;
   }
-  throw new OstackError("unknown_command", "Use: o11 ostack run start <workflow> [--audience <name>] [--scheduled] | run need <workflow> [--audience <name>] --kind sign_in|connect|question|choice --ask <text> [--url <https>] [--question <id>] | run end <workflow> [--audience <name>] [--summary <text>] [--counts <name=n,...>] [--template-counts <json>].");
+  throw new OstackError("unknown_command", "Use: o11 ostack run start <workflow> [--audience <name>] [--scheduled] | run need <workflow> [--audience <name>] --kind sign_in|connect|question|choice --ask <text> [--url <https>] [--question <id>] | run end <workflow> [--audience <name>] [--kit-run-id <id>] [--recover-start] [--summary <text>] [--counts <name=n,...>] [--template-counts <json>].");
 }

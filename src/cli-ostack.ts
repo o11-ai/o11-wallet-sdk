@@ -168,10 +168,11 @@ function videoRemote(request: (method: Method, path: string, body?: unknown) => 
 }
 
 /** `o11 ostack ...`: ostack's own commands, with the team's playbook setup read through this login. */
-export async function ostackCommand(args: string[], profile: string | undefined): Promise<number> {
+/** `onFailure` hears the stable code of a failed command (OstackError.code, or internal_error). */
+export async function ostackCommand(args: string[], profile: string | undefined, onFailure?: (code: string) => void): Promise<number> {
   const { isKitCommand, kitCommand, KIT_COMMAND_HELP } = await import('./cli-kit-actions.js');
-  if (isKitCommand(args)) return kitCommand(args, walletRequester(profile));
-  const code = await runOstack(args, walletRemote(profile));
+  if (isKitCommand(args)) return kitCommand(args, walletRequester(profile), onFailure);
+  const code = await runOstack(args, walletRemote(profile), onFailure);
   // `o11 kit help` lists the kit commands after ostack's own.
   if (args.length === 0 || (args.length === 1 && args[0] === 'help'))
     process.stdout.write(`\nKits: find, add and publish kits (the MCP tool kit_manage runs the same actions)\n${KIT_COMMAND_HELP}\n`);

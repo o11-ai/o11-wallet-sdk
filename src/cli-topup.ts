@@ -1,7 +1,9 @@
+import { publicOperationSchemas } from './contracts/public-api.js';
 import { ToolClient, ToolClientError, TopUpRequestError, type TopUpStatus } from './client.js';
 import { cliRecoveryCommand } from './cli-execution.js';
-import { topUpArguments, openCheckout } from './cli-wallet.js';
+import { topUpArguments as checkoutArguments, openCheckout } from './cli-wallet.js';
 import { topUpPaid } from './topup-wait.js';
+import { noteTopUpResult } from './cli-topup-telemetry.js';
 
 type Context = {
   baseUrl: string | URL;
@@ -24,8 +26,31 @@ const retryMessages: Record<string, string> = {
   payment_failed: 'Payment has not succeeded. Retry in the same Stripe checkout. Still waiting for credits.',
 };
 
+export function topUpArguments(args: string[]) {
+  if (args[0] !== 'status') return checkoutArguments(args);
+  const parsed = publicOperationSchemas.topup_status.safeParse({ requestId: args[1] });
+  if (args.length !== 2 || !parsed.success) throw new Error('Use o11 topup status REQUEST_UUID');
+  return { statusRequestId: parsed.data.requestId };
+}
+
 export async function executeTopUp(client: ToolClient, args: string[], context: Context) {
   const input = topUpArguments(args);
+  // A status read must never fall through to checkout recovery, even on a 404.
+  if ('statusRequestId' in input) {
+    const receipt = await client.topUpStatus(input.statusRequestId, { signal: AbortSignal.timeout(30_000) });
+    if (topUpPaid(receipt)) return { result: { ...receipt, success: true, message: 'Wallet credit confirmed.' }, exitCode: 0 };
+    if (receipt.status === 'pending' || receipt.status === 'paid') {
+      return { result: { ...receipt, status: 'pending', success: false, reason: 'PAYMENT_PENDING',
+        message: 'Wallet funding is not confirmed.' }, exitCode: 2 };
+    }
+    return { result: { ...receipt, success: false, message: failureMessages[receipt.status] }, exitCode: 1 };
+  }
+  const executed = await runTopUp(client, args, context, input);
+  noteTopUpResult(executed.result);
+  return executed;
+}
+
+async function runTopUp(client: ToolClient, args: string[], context: Context, input: ReturnType<typeof checkoutArguments>) {
   if (input.amountCents === undefined) return { result: await client.topUpLimits(), exitCode: 0 };
   const requestId = input.requestId!, amountMicros = (BigInt(input.amountCents) * 10_000n).toString();
   const dollars = `${Math.floor(input.amountCents / 100)}.${String(input.amountCents % 100).padStart(2, '0')}`;

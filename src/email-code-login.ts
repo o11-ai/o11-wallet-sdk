@@ -1,4 +1,5 @@
 import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,7 +24,9 @@ import { version as sdkVersion } from '../package.json';
 const requestFlags = ['--client', '--card', '--name', '--task'] as const;
 const pendingSchema = z.object({ origin: z.url(), resource: z.url(), deviceCode: z.string().min(40), requestId: z.string(),
   email: z.email(), expiresAt: z.number().int(), codeExpiresAt: z.number().int(), codeSeconds: z.number().int().positive(),
-  interval: z.number().int().min(5).max(60), flags: z.partialRecord(z.enum(requestFlags), z.string()) });
+  interval: z.number().int().min(5).max(60),
+  phase: z.enum(['new', 'uncertain', 'approved']).optional(), pollClock: z.object({ wall: z.number().int(), uptime: z.number().nonnegative() }).optional(),
+  flags: z.partialRecord(z.enum(requestFlags), z.string()) });
 type Pending = z.infer<typeof pendingSchema>;
 const deviceSchema = z.object({ device_code: z.string().min(40), user_code: z.string(), verification_uri_complete: z.url(),
   expires_in: z.number().int().min(1).max(1800), interval: z.number().int().min(5).max(60) });
@@ -66,6 +69,7 @@ export async function startEmailCode(input: { origin: string; resource: string; 
   const { origin, resource, email, home, signal } = input;
   const flags: Pending['flags'] = Object.fromEntries(requestFlags.flatMap(name => input.flags[name] ? [[name, input.flags[name]]] : []));
   const request = await requestDeviceCode(origin, resource, input.flags, signal);
+  const issued = clock();
   const device: EmailDevice = { origin, resource, deviceCode: request.device_code, requestId: request.requestId, signal };
   const started = await startEmailLogin(device, email);
   // Nothing would collect access from that request's Google link, so the browser sign-in command is the next step.
@@ -73,13 +77,32 @@ export async function startEmailCode(input: { origin: string; resource: string; 
     + `Run ${browserStep(origin, flags, home)}: it prints a link to open and waits for approval.`);
   const now = Date.now();
   const pending: Pending = { origin, resource, deviceCode: request.device_code, requestId: request.requestId, email,
-    expiresAt: now + request.expires_in * 1000, codeExpiresAt: now + Math.min(started.expires_in, request.expires_in) * 1000,
+    phase: "new", pollClock: issued, expiresAt: issued.wall + request.expires_in * 1000,
+    codeExpiresAt: Math.min(now + started.expires_in * 1000, issued.wall + request.expires_in * 1000),
     codeSeconds: Math.round(started.expires_in), interval: request.interval, flags };
-  const path = pendingPath(home), temporary = `${path}.${process.pid}`;
-  await writeFile(temporary, JSON.stringify(pending), { mode: 0o600 });
-  if (process.platform !== 'win32') await chmod(temporary, 0o600);
-  await rename(temporary, path);
+  await persistPending(home, pending);
   return { code_sent: true as const, email_hint: started.email_hint, expires_in: Math.round(started.expires_in), next: nextStep(origin, home) };
+}
+
+const clock = () => ({ wall: Date.now(), uptime: uptime() });
+
+/** Credit time spent retrieving the code across CLI processes. Uptime can have whole-second precision.
+ * After a clock jump, reboot or upgrade from a pending file without a clock, wait the full interval. */
+export function emailPollWaitMs(interval: number, last: Pending['pollClock'], now = clock()) {
+  const full = interval * 1000;
+  if (!last || now.uptime < last.uptime || now.wall < last.wall) return full;
+  const elapsed = now.wall - last.wall;
+  if (Math.abs(elapsed - 1000 * (now.uptime - last.uptime)) > 1000) return full;
+  return Math.max(0, full - elapsed);
+}
+
+async function persistPending(home: string | undefined, pending: Pending) {
+  const path = pendingPath(home), temporary = `${path}.${crypto.randomUUID()}`;
+  try {
+    await writeFile(temporary, JSON.stringify(pending), { mode: 0o600, flag: 'wx' });
+    if (process.platform !== 'win32') await chmod(temporary, 0o600);
+    await rename(temporary, path);
+  } finally { await rm(temporary, { force: true }); }
 }
 
 async function readPending(home: string | undefined) {
@@ -123,7 +146,8 @@ export async function finishEmailCode(args: string[], home: string | undefined) 
   return withLoginLock(home, async signal => {
     // Read again under the lock: another login may have finished or replaced this request meanwhile.
     const pending = await readPending(home);
-    if (!pending) throw none();
+    if (!pending || pending.deviceCode !== first.deviceCode || pending.origin !== first.origin || pending.resource !== first.resource)
+      throw none();
     const forget = () => rm(pendingPath(home), { force: true });
     const poll = () => tokenRequest(pending.origin, { grant_type: "urn:ietf:params:oauth:grant-type:device_code",
       client_id: "o11-wallet-cli", device_code: pending.deviceCode }, pending.resource, signal);
@@ -142,37 +166,64 @@ export async function finishEmailCode(args: string[], home: string | undefined) 
     const startOver = async (why: string, details?: LoginFailedError['details']) => { await forget();
       return new LoginFailedError('expired', `${why} Run ${restart(pending, home)} to start again.`, details); };
     const answered = (result: Awaited<ReturnType<typeof poll>>) => ({ oauthError: result.error, ...("status" in result ? { status: result.status } : {}) });
-    // A step 2 that died after the wallet approved left the request approved: one poll collects that access.
-    const earlier = await poll();
-    if (earlier.tokens) return finish(earlier.tokens);
-    if (!unfinished(earlier)) throw await startOver(earlier.error === "expired_token" ? 'This sign-in expired.' : 'This sign-in can no longer finish.', answered(earlier));
-    if (code === undefined || Date.now() >= pending.codeExpiresAt) { await forget(); throw new LoginFailedError('expired', expiredText(pending)); }
-    const device: EmailDevice = { origin: pending.origin, resource: pending.resource, deviceCode: pending.deviceCode, requestId: pending.requestId,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, pending.expiresAt - Date.now()))]) };
-    let verified;
-    try { verified = await verifyEmailApproval(device, pending.email, code); }
-    catch (error) {
-      // A wrong code keeps the request: the same command with the right code continues it.
-      if (error instanceof EmailLoginError && error.code === 'invalid_otp')
-        throw new EmailLoginError(error.status, error.code, `That code did not match. Run ${nextStep(pending.origin, home)} again with the code from the latest email.`);
-      if (error instanceof EmailLoginError && error.code === 'expired_token') { await forget(); throw new LoginFailedError('expired', expiredText(pending)); }
-      if (error instanceof EmailLoginError && error.status !== 429) throw await startOver(`Email sign-in could not finish (${error.code}).`, { status: error.status, oauthError: error.code });
-      throw error;
-    }
-    if (!verified.approved) {
-      await forget();
-      throw new LoginFailedError('browser_required', `This wallet cannot finish email sign-in without a browser yet. Run ${browserStep(pending.origin, pending.flags, home)}: it prints a link to open and waits for approval.`);
-    }
-    // The wallet counts the poll interval from the poll before the code check, so wait one interval first,
-    // and add 5 seconds after each slow_down as the device flow requires (RFC 8628 section 3.5).
-    let interval = pending.interval;
-    for (;;) {
-      if (Date.now() + interval * 1000 >= pending.expiresAt) throw await startOver('This sign-in expired.');
-      await delay(interval * 1000, undefined, { signal });
+    // RFC 8628 section 3.5. The interval starts at device issuance, then restarts after each poll.
+    // Keep a five-second increase on slow_down, and back off further after ambiguous network failures.
+    const exchange = async () => {
+      const wait = emailPollWaitMs(pending.interval, pending.pollClock);
+      if (Date.now() + wait >= pending.expiresAt) throw await startOver('This sign-in expired.');
+      if (wait) await delay(wait, undefined, { signal });
+      const interval = pending.interval;
+      // If killed during this request, a later process must back off too.
+      pending.interval = Math.min(60, interval + 5);
+      pending.pollClock = clock();
+      await persistPending(home, pending);
       const next = await poll();
+      if (next.tokens) return next;
+      if (!unfinished(next)) throw await startOver('This sign-in can no longer finish.', answered(next));
+      if (next.error === 'authorization_pending') pending.interval = interval;
+      if (next.ambiguous) pending.interval = Math.min(60, interval * 2);
+      pending.pollClock = clock();
+      await persistPending(home, pending);
+      return next;
+    };
+    // A legacy or interrupted attempt may already have approved. Never repost the OTP on a throttle.
+    if (pending.phase === 'uncertain' || pending.phase === undefined) {
+      for (;;) {
+        const earlier = await exchange();
+        if (earlier.tokens) return finish(earlier.tokens);
+        if (earlier.error === 'authorization_pending') break;
+      }
+    }
+    if (pending.phase !== 'approved') {
+      if (code === undefined || Date.now() >= pending.codeExpiresAt) { await forget(); throw new LoginFailedError('expired', expiredText(pending)); }
+      const device: EmailDevice = { origin: pending.origin, resource: pending.resource, deviceCode: pending.deviceCode, requestId: pending.requestId,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, pending.expiresAt - Date.now()))]) };
+      // No secret OTP is persisted. An interrupted approval must check for the grant before retrying the code.
+      pending.phase = 'uncertain';
+      await persistPending(home, pending);
+      let verified;
+      try { verified = await verifyEmailApproval(device, pending.email, code); }
+      catch (error) {
+        // A wrong code keeps the request: the same command with the right code continues it.
+        if (error instanceof EmailLoginError && error.code === 'invalid_otp') {
+          pending.phase = 'new';
+          await persistPending(home, pending);
+          throw new EmailLoginError(error.status, error.code, `That code did not match. Run ${nextStep(pending.origin, home)} again with the code from the latest email.`);
+        }
+        if (error instanceof EmailLoginError && error.code === 'expired_token') { await forget(); throw new LoginFailedError('expired', expiredText(pending)); }
+        if (error instanceof EmailLoginError && error.status < 500 && error.status !== 429) throw await startOver(`Email sign-in could not finish (${error.code}).`, { status: error.status, oauthError: error.code });
+        throw error;
+      }
+      if (!verified.approved) {
+        await forget();
+        throw new LoginFailedError('browser_required', `This wallet cannot finish email sign-in without a browser yet. Run ${browserStep(pending.origin, pending.flags, home)}: it prints a link to open and waits for approval.`);
+      }
+      pending.phase = 'approved';
+      await persistPending(home, pending);
+    }
+    for (;;) {
+      const next = await exchange();
       if (next.tokens) return finish(next.tokens);
-      if (!unfinished(next)) throw await startOver(`The wallet did not grant access (${next.error}).`, answered(next));
-      if (next.error === "slow_down") interval = Math.min(60, interval + 5);
     }
   });
 }

@@ -3,12 +3,13 @@ import { reportFlagNames } from './cli-report-arguments.js';
 import { installIdSync, installTrackingEnabled, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
 import { lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
-import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, runEnvironment, subcommandName, telemetryEvent,
+import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, ostackFailureProperties, runEnvironment, subcommandName, telemetryEvent,
   type LoginMethod, type ProfileKind, type SpooledEvent } from "./cli-telemetry-events.js";
 import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
 import { compiledCli } from "./cli-update.js";
 import { reportOutcomeProperties } from "./cli-report-telemetry.js";
 import { sandboxOutcomeProperties } from "./cli-sandbox-telemetry.js";
+import { topUpOutcomeProperties } from "./cli-topup-telemetry.js";
 import { defaultBlockStatus, o11SkillInstalled } from "./default-instructions.js";
 import { detectAgentHost, withMcpClient, type AgentHost } from "./agent-host.js";
 import type { LoginAuth } from "./browser-login.js";
@@ -56,6 +57,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
       ...reportOutcomeProperties(state.command, Boolean(state.error)),
       // sandbox create: whether it stopped for sign-in, and how the install that follows a create ended.
       ...sandboxOutcomeProperties(state.command),
+      // topup: limits read, link handed out, paid, still pending, failed, or no checkout (cli-topup-telemetry.ts).
+      ...topUpOutcomeProperties(state.command),
       // Whether that agent loads o11's default block and has the o11 skill (default-instructions.ts): a word and a boolean, never a file.
       ...defaultBlockProperty(host?.host),
     });
@@ -100,6 +103,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     wallet(baseUrl: string) { try { const origin = walletOrigin(baseUrl); if (origin !== reportOrigin()) state.origin = origin; } catch { /* default origin */ } },
     run(runId: string) { state.runId = runId; },
     failed(error: unknown) { state.error = classifyError(error, state.phase, state.command); },
+    /** ostack and kit print their own failure; this keeps its stable code. */
+    ostackFailed(code: string) { state.error = ostackFailureProperties(code); },
     /** This process hands over to the updated CLI, which records the same command itself. */
     autoUpdate() { state.autoUpdate = true; },
     loginStarted(method: LoginMethod) {

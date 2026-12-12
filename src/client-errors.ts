@@ -17,6 +17,13 @@ export class ToolClientError extends Error {
     if (parsed?.success) this.authorization = parsed.data;
   }
 }
+/** A sandbox request whose answer did not confirm it; `cause` is the wallet's answer or the transport failure. */
+export class SandboxRequestError extends Error {
+  constructor(public readonly requestId: string, public readonly cause: unknown) {
+    super('Sandbox request was not confirmed. Inspect the operation using its request ID before issuing another mutation.');
+    this.name = 'SandboxRequestError';
+  }
+}
 export class ToolCallError extends Error {
   constructor(public readonly idempotencyKey: string, public readonly cause: unknown) {
     super('Tool call failed. Reuse the idempotency key if the submission outcome is uncertain.');

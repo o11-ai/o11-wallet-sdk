@@ -2,56 +2,74 @@ import { chmod, lstat, mkdir, open, rename, rm, stat } from 'node:fs/promises';
 import { ToolCallError, ToolClientError } from './client-errors.js';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
+import { ownValueAt, validHitPath } from './contracts/call-first.js';
+import { invocationReferenceSchema } from './contracts/invocation-lifecycle.js';
+import { previewResult, record } from './contracts/result-delivery.js';
+
+export type RecoveryContext = { profile?: string; cardId?: string; invocation?: readonly string[] };
+
+export function cliRecoveryCommand(args: string[], invocation: readonly string[] = ['o11']) {
+  const windows = process.platform === 'win32';
+  const quote = (value: string) => /^[a-zA-Z0-9_-]+$/.test(value) ? value : `'${value.replaceAll("'", windows ? "''" : "'\\''")}'`;
+  return (windows ? '& ' : '') + [...invocation, ...args].map(quote).join(' ');
+}
 
 /** Results larger than this go to a file instead of stdout, so one paid record cannot flood an agent's context. */
 export const inlineResultBytes = 16_384;
-const previewBytes = 4_096;
-const kilobytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
-
-function preview(value: unknown, depth: number): unknown {
-  const text = JSON.stringify(value) ?? '';
-  if (text.length <= 512) return value;
-  if (typeof value === 'string') return `${value.slice(0, 200)}… (${value.length} characters)`;
-  if (value === null || typeof value !== 'object') return value;
-  if (depth <= 0) return `[${Array.isArray(value) ? `${value.length} items` : `${Object.keys(value).length} fields`}, ${kilobytes(text.length)}; see outputFile]`;
-  if (Array.isArray(value)) return [...value.slice(0, 2).map(item => preview(item, depth - 1)),
-    ...(value.length > 2 ? [`[${value.length - 2} more items; see outputFile]`] : [])];
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, preview(child, depth - 1)]));
-}
-
-/** Small fields stay readable; large nested objects become a one-line note pointing to the file. */
 export function resultPreview(value: unknown) {
-  for (const depth of [3, 2, 1]) {
-    const shown = preview(value, depth);
-    if ((JSON.stringify(shown) ?? '').length <= previewBytes) return shown;
-  }
-  return preview(value, 0);
+  return previewResult(value).resultPreview;
 }
 
-export function largeResultNote(path: string, bytes: number) {
-  return `The result is ${Math.round(bytes / 1024)} KB, so it was saved to ${path}. Read fields from that file.`;
+// Use the first unseen row, or the first complete row when only its fields were shortened.
+function rowPath(payload: unknown, preview: ReturnType<typeof previewResult>) {
+  for (const { path, count } of preview.resultLists) {
+    // A provider controls the field names. Never put arbitrary text into a shell example.
+    if (!count || path.startsWith('-') || /[^a-zA-Z0-9_.\[\]-]/.test(path)) continue;
+    const shown = path ? ownValueAt(preview.resultPreview, path) : preview.resultPreview;
+    const index = Array.isArray(shown) && shown.length < count ? shown.length : 0;
+    const candidate = `${path}[${index}]`;
+    if (validHitPath(candidate) && ownValueAt(payload, candidate) !== undefined) return candidate;
+  }
+}
+
+function readHint(value: unknown, payload: unknown, preview: ReturnType<typeof previewResult>, context: RecoveryContext) {
+  if (!record(value)) return '';
+  const hit = Array.isArray(value.steps) ? value.steps.find((step: unknown) => record(step) && step.step === value.hitStep) : undefined;
+  const receipt = record(hit) && record(hit.receipt) ? hit.receipt : value;
+  const parsed = invocationReferenceSchema.safeParse(receipt.id);
+  if (!parsed.success) return '';
+  const cardId = typeof receipt.cardId === 'string' ? receipt.cardId : context.cardId;
+  const status = (flag: string, arg: string) => cliRecoveryCommand([
+    ...(context.profile ? ['--profile', context.profile] : []), 'status', parsed.data, flag, arg,
+    ...(cardId ? ['--card', cardId] : []),
+  ], context.invocation);
+  const path = rowPath(payload, preview);
+  return ` Read without another purchase with ${status('--result-offset', '0')}` +
+    (path ? ` or read a row with ${status('--result-path', path)}. Repeat --result-path for up to four rows.` : '.') +
+    ' Use --result-find TEXT to search the saved result.';
 }
 
 type SavedResult = { path: string; bytes: number };
 type Spillable = { result?: unknown; outputFile?: { path: string; saved: boolean; error?: string } };
 
 /** Drops a spilled payload from the receipt so one 64 KB read of stdout is valid JSON. */
-export function spilledResult<T extends object>(value: T, file: SavedResult, payload: unknown) {
+export function spilledResult<T extends object>(value: T, file: SavedResult, payload: unknown, context: RecoveryContext = {}) {
   const { result: _omitted, outputFile, ...rest } = value as T & Spillable;
+  const preview = previewResult(payload);
   return {
     ...rest,
     outputFile: outputFile ?? { path: file.path, saved: true as const },
     resultBytes: file.bytes,
-    resultPreview: resultPreview(payload),
-    note: largeResultNote(file.path, file.bytes),
+    ...preview, resultTruncated: true,
+    note: `Saved the full result to ${file.path}.${readHint(value, payload, preview, context)}`,
   };
 }
 
 /** Same 16 KB spill as call/status/wait. A result that fits stays on the receipt. */
-export async function presentLargeResult<T extends object>(value: T, name: string) {
+export async function presentLargeResult<T extends object>(value: T, name: string, context: RecoveryContext = {}) {
   const payload = 'result' in value ? value.result : undefined;
   const file = await saveLargeResult(payload, name);
-  return file ? spilledResult(value, file, payload) : value;
+  return file ? spilledResult(value, file, payload, context) : value;
 }
 
 function toolErrorFlag(value: unknown) {
@@ -104,7 +122,7 @@ export async function resultCacheDirectory() {
  * ./o11-result-ID.json; with a directory, the name also carries a unique suffix and the path is absolute.
  */
 export async function saveLargeResult(result: unknown, name: string, directory?: string) {
-  if ((JSON.stringify(result) ?? '').length <= inlineResultBytes) return undefined;
+  if (Buffer.byteLength(JSON.stringify(result) ?? '') <= inlineResultBytes) return undefined;
   const text = JSON.stringify(result, null, 2) + '\n';
   const label = `o11-result-${name.replace(/[^A-Za-z0-9-]/g, '').slice(0, 36) || 'call'}`;
   const base = directory ? join(directory, `${label}-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`) : label;

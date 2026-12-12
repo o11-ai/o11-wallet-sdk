@@ -2,8 +2,30 @@
 
 ## Unreleased
 
+## 0.1.90
+
+**Added**
+- Read a field from a saved call with `o11 status ID --result-path 'items[2].title'`. To read large JSON results in parts, start with `--result-offset 0` and follow `nextOffset`. Neither option calls the provider again.
+- A signed-out `setup --json` or `doctor --json` gives the next sign-in and verification commands and exits with a nonzero status.
+
+**Changed**
+- A single matching job in `providers --query` includes the comparison. Compact discovery shows required fields for leading results when available.
+- A fallback chain stops if the state of a previous step is unknown.
+- Search a saved result with `o11 status ID --result-find TEXT` or repeat `--result-path` up to four times in one read.
+- `sandbox run --repo OWNER/REPO` runs in the checkout once it is ready. An unconfirmed checkout stops the command.
+- Sandbox uploads stop if Git cannot list a checkout. They skip nested repositories when packing files from a Git list.
+
+## 0.1.89
+
 **Added**
 - `client.cardUsage({ month })` and `o11 card-usage [--month YYYY-MM]` read spend, holds and calls for every card a backend key created, for one UTC month, so you can bill each of your customers. Needs a key allowed to create cards.
+
+**Changed**
+- `o11 topup --help` gives the amount range, says opening a link charges nothing, and tells agents to send a checkout link as soon as a call is refused for funds (`o11 topup 25 --no-open --no-wait`). CLI telemetry records how each topup ended as `topup_outcome`.
+
+**Fixed**
+- `o11 mcp` no longer exits when it can't connect. A refused OAuth key is renewed once; a revoked or unrenewable key serves the signed-out server and says to run `o11 login --reauth`; network errors, 5xx, 408 and 429 are retried three times, then the signed-out server starts with the reason.
+- CLI telemetry records sandbox request errors, ended access and half-set key environments with their real class instead of "unknown", and sends the ostack and kit error code as `error_code`.
 
 ## 0.1.88
 

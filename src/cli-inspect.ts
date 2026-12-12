@@ -184,16 +184,28 @@ export function compactInspection(tool: ToolDefinition, selection: Selection) {
     return value === undefined || value === null || record(value) && !Object.keys(record(value)!).length
       ? [] : [[key, compactInput(value)]];
   }));
-  const { price } = tool;
+  const { price, health } = tool;
+  // These are the caller's recent timings. Count timed calls, not every observed invocation.
+  const latency = health?.status === 'observed' && !health.observationUnavailable
+    && health.latencyMs.samples >= 5 && health.latencyMs.p50 !== null
+    ? { scope: health.scope, ...health.latencyMs } : undefined;
   const billingIssue = price.unavailableReason ?? (price.requiresSupplierRate || price.tariff?.billingAvailable === false
     ? price.tariff?.blocker ?? 'Supplier price unavailable' : undefined);
   const bodyType = tool.bodyType ?? tool.input.bodyType;
   const write = (tool.effect ?? tool.decisionEvidence?.effect) === 'write';
+  const fields = inputFields(tool);
   const notes = [...(tool.notes ?? []).slice(0, 3).map(note => shortNote(note)),
     ...(write ? ['callExample includes --allow-write because this endpoint is classed as a write; call refuses it without that flag.'] : []),
     ...(tool.requiresCustomerCredentials ? [`Runs on your own ${tool.credentialProvider ?? tool.provider} account: o11 accounts connect ${tool.credentialProvider ?? tool.provider} --wait returns its ACCOUNT_ID (connectionId).`] : [])];
   return {
     id: tool.id,
+    // Expose the same preflight facts as --detailed. Keep legacy write warnings, but never infer a read.
+    lifecycle: tool.lifecycle,
+    effect: write ? 'write' : tool.effect,
+    recurring: tool.recurring,
+    requiresCustomerCredentials: tool.requiresCustomerCredentials,
+    platformAccountAvailable: tool.platformAccountAvailable,
+    ...(latency ? { recentLatencyMs: latency } : {}),
     ...exampleCommand(tool, selection),
     price: {
       // `$0.01–$0.03 (avg $0.0233)`: low, the held top of the range, and the mean billed in the last 30 days.
@@ -202,20 +214,17 @@ export function compactInspection(tool: ToolDefinition, selection: Selection) {
       basis: price.basis,
       ...(price.micros !== null ? { micros: price.micros } : {}),
       ...(price.unit ? { unit: price.unit } : {}),
-      ...(price.rates?.length === 1 ? { rates: price.rates } : {}),
+      ...(price.rates?.length ? { rates: price.rates, ...(price.rateAlternatives ? { rateAlternatives: true } : {}) } : {}),
+      ...(price.serviceFeeBps ? { serviceFeeBps: price.serviceFeeBps } : {}),
       ...(price.basis === 'variable' && price.tariff?.label ? { label: price.tariff.label } : {}),
       ...(price.supplierQuoteAtExecution ? { supplierQuoteAtExecution: true } : {}),
       ...(billingIssue ? { unavailable: billingIssue } : {}),
     },
     ...(Object.keys(input).length ? { input } : {}),
-    ...(inputFields(tool).length ? { fields: inputFields(tool) } : {}),
+    ...(fields.length ? { fields } : {}),
     // Notes say what a free endpoint leaves out and which paid follow-up returns it.
     ...(notes.length ? { notes } : {}),
     ...(bodyType && bodyType !== 'json' ? { bodyType } : {}),
-    ...((tool.effect ?? tool.decisionEvidence?.effect) === 'write' ? { effect: 'write' } : {}),
-    ...(tool.recurring ? { recurring: true } : {}),
-    ...(tool.requiresCustomerCredentials ? { requiresCustomerCredentials: true }
-      : tool.platformAccountAvailable === false ? { platformAccountAvailable: false } : {}),
     ...(tool.availability !== 'configured' ? { unavailable: tool.unavailableReason ?? tool.availability } : {}),
   };
 }

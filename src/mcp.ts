@@ -1,5 +1,5 @@
 import { compiledCli } from './cli-update.js';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { Client, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import { cliVersionHeader } from './contracts/cli-version.js';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -7,6 +7,9 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { parseCardAccessUrl } from './contracts/card-access.js';
 import { readConfig, profileTokenProvider } from './config.js';
 import { AccessEndedError, CredentialSourceError, NotLoggedInError } from './login-errors.js';
+import { TokenNotRenewableError } from './token-provider.js';
+import { ToolClientError } from './client-errors.js';
+import { networkErrorCode } from './login-failure-details.js';
 import { compactToolCallResult } from './cli-result-file.js';
 import { z } from 'zod';
 import { version } from '../package.json';
@@ -14,11 +17,49 @@ import { mcpSessionHeader, mcpSessionMark, noteMcpBridge, noteMcpClient, telemet
 
 const cardsCheckSchema = z.object({ items: z.array(z.object({ id: z.uuid() })) });
 
-/** Uses the CLI's credential store and refresh lock; never starts browser login. */
+const reauth = (profile: string | undefined) => `o11${profile ? ` --profile ${profile}` : ''} login --reauth`;
+/** Waits before each retry of a wallet that could not be reached or answered 5xx; the agent host waits on initialize meanwhile. */
+const connectRetryDelaysMs = [500, 1000];
+
+/**
+ * A failed connect, typed so the bridge knows what to serve and telemetry can classify it: refused access becomes
+ * AccessEndedError and any other HTTP answer a ToolClientError with its status, each keeping the original as its cause.
+ */
+function connectFailure(error: unknown, profile: string | undefined): unknown {
+  if (error instanceof AccessEndedError || error instanceof NotLoggedInError || error instanceof CredentialSourceError) return error;
+  if (error instanceof UnauthorizedError || error instanceof SdkHttpError && error.status === 401)
+    return new AccessEndedError(`The wallet refused the saved access. Run ${reauth(profile)} to reconnect.`, { cause: error });
+  if (error instanceof SdkHttpError) {
+    const text = typeof error.data === 'object' && error.data && 'text' in error.data && typeof error.data.text === 'string' ? error.data.text : '';
+    let body: unknown;
+    try { body = JSON.parse(text); } catch { body = undefined; }
+    return Object.assign(new ToolClientError(error.status, body), { cause: error });
+  }
+  return error;
+}
+/** A wallet that was not reached, or answered 5xx, 408 or 429, may answer the next attempt. */
+function transient(error: unknown) {
+  if (error instanceof ToolClientError) return error.status >= 500 || error.status === 408 || error.status === 429;
+  return error instanceof TypeError && 'code' in error || networkErrorCode(error) !== undefined
+    || error instanceof DOMException && error.name === 'TimeoutError';
+}
+
+/** Uses the CLI's credential store and refresh lock; never starts browser login. Retries a transient failure a few times. */
 async function connectSavedMcp(profile?: string, signal?: AbortSignal) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await connectSavedMcpOnce(profile, signal); }
+    catch (error) {
+      const failure = connectFailure(error, profile);
+      if (!transient(failure) || attempt >= connectRetryDelaysMs.length || signal?.aborted) throw failure;
+      await new Promise(resolve => setTimeout(resolve, connectRetryDelaysMs[attempt]));
+    }
+  }
+}
+async function connectSavedMcpOnce(profile: string | undefined, signal: AbortSignal | undefined) {
   const config = await readConfig(profile);
   const resource = parseCardAccessUrl(config.resource ?? `${config.baseUrl}/mcp`, config.baseUrl).resource;
   const tokens = profileTokenProvider(profile, config);
+  let sent: string | undefined;
   const client = new Client({ name: 'o11-wallet-cli', version }, { versionNegotiation: { mode: 'legacy' } });
   // The transport invokes token() per request, including after CLI refreshes.
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
@@ -36,15 +77,19 @@ async function connectSavedMcp(profile?: string, signal?: AbortSignal) {
         return response;
       } catch (error) { mark?.settle(false); throw error; }
     },
-    authProvider: { token: () => tokens.getAccessToken() },
+    authProvider: { token: async () => (sent = await tokens.getAccessToken()),
+      // A 401 renews an OAuth login once, as every other wallet call does. A key that cannot renew has ended.
+      onUnauthorized: async () => {
+        try { if (sent && tokens.refreshAccessToken) await tokens.refreshAccessToken(sent); else throw new TokenNotRenewableError('No renewable access.'); }
+        catch (error) {
+          if (error instanceof TokenNotRenewableError) throw new AccessEndedError(`The wallet refused the saved access. Run ${reauth(profile)} to reconnect.`, { cause: error });
+          throw error;
+        }
+      } },
   });
+  // Errors keep their type and cause (connectFailure), so the bridge serves feedback rather than exiting.
   try { await client.connect(transport, { signal }); }
-  catch (error) {
-    await client.close();
-    // Ended access keeps its type, so the bridge can still start with feedback (serveSignedOut).
-    if (error instanceof AccessEndedError) throw error;
-    throw new Error('MCP could not connect using saved access. Run doctor; no browser was opened.');
-  }
+  catch (error) { await client.close(); throw error; }
   return client;
 }
 
@@ -75,22 +120,28 @@ export async function verifyMcpBridge(profile?: string, cardId?: string, timeout
   } finally { await client.close(); await transport.close(); }
 }
 
+/** Why the bridge serves only feedback: no login, a login the wallet refused, or a wallet it could not reach. */
+type FeedbackOnlyReason = 'signed_out' | 'access_ended' | 'unreachable';
+
 /**
- * With no saved access there is no wallet to bridge to. The server still starts with one tool, so an agent whose
- * setup or sign-in failed can say so to o11 instead of finding no o11 server at all.
+ * With no usable access there is no wallet to bridge to. The server still starts with one tool, so an agent whose
+ * setup or sign-in failed, or whose wallet was down, can say so to o11 instead of finding no o11 server at all.
  */
-async function serveSignedOut(profile: string | undefined) {
-  const login = `o11${profile ? ` --profile ${profile}` : ''} login`;
-  const tool = { name: 'feedback', description: `Report a problem or send feedback to o11. Works without sign-in: {"reason":"what went wrong"}. Every other o11 tool needs sign-in: run ${login}, then restart this MCP server.`,
+async function serveSignedOut(profile: string | undefined, why: FeedbackOnlyReason = 'signed_out') {
+  const login = why === 'access_ended' ? reauth(profile) : `o11${profile ? ` --profile ${profile}` : ''} login`;
+  const next = why === 'unreachable' ? 'restart this MCP server to try again' : `run ${login}, then restart this MCP server`;
+  const state = { signed_out: 'o11 is not signed in on this computer', access_ended: 'The wallet refused the saved o11 access on this computer',
+    unreachable: 'o11 could not reach the wallet when this MCP server started' }[why];
+  const tool = { name: 'feedback', description: `Report a problem or send feedback to o11. Works without sign-in: {"reason":"what went wrong"}. Every other o11 tool needs the wallet: ${next}.`,
     inputSchema: { type: 'object' as const, properties: { action: { type: 'string', enum: ['report'] }, reason: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['reason'] } };
   const connection = serveStdio(() => {
     const server = new McpServer({ name: 'o11-wallet', version }, { capabilities: { tools: {} },
-      instructions: `o11 is not signed in on this computer, so only feedback works here. To use o11, run ${login} in a terminal, then restart this MCP server. To report a setup or sign-in problem now, call feedback with a reason.` });
+      instructions: `${state}, so only feedback works here. To use o11, ${why === 'unreachable' ? next : `run ${login} in a terminal, then restart this MCP server`}. To report a ${why === 'unreachable' ? '' : 'setup or sign-in '}problem now, call feedback with a reason.` });
     server.server.setRequestHandler('tools/list', async () => ({ tools: [tool] }));
     server.server.setRequestHandler('tools/call', async ({ params }) => {
       const reason = z.object({ reason: z.string().trim().min(1).max(4000) }).safeParse(params.arguments);
       if (params.name !== tool.name || !reason.success)
-        return { isError: true, content: [{ type: 'text' as const, text: `Only feedback works before sign-in: {"reason":"what went wrong"}. For other tools run ${login}, then restart this MCP server.` }] };
+        return { isError: true, content: [{ type: 'text' as const, text: `Only feedback works here: {"reason":"what went wrong"}. For other tools ${next}.` }] };
       try {
         const { fileReport } = await import('./cli-report.js');
         // After `--` the reason is text whatever it looks like: a reason of "--note=/path" must never be read as a flag.
@@ -118,15 +169,19 @@ function noteAgent(server: McpServer, envelope: object | undefined) {
   noteMcpClient(stated && typeof stated === 'object' ? stated : server.server.getClientVersion());
 }
 
-export async function serveMcp(profile?: string) {
+/**
+ * Bridges the agent to the wallet. Never exits on a failed connect: it serves feedback only and returns the failure
+ * (with its cause) so the caller can record why. No login is not a failure and returns nothing.
+ */
+export async function serveMcp(profile?: string): Promise<{ degraded?: unknown }> {
   let client: Client;
   // The wallet records this session on the first request the agent makes, under the name the agent gave.
   noteMcpBridge();
   try { client = await connectSavedMcp(profile); }
   catch (error) {
-    // Only a missing or ended login. A wallet that could not be reached keeps failing as before, so a retry can work.
-    if (error instanceof NotLoggedInError || error instanceof AccessEndedError || error instanceof CredentialSourceError) return serveSignedOut(profile);
-    throw error;
+    if (error instanceof NotLoggedInError || error instanceof CredentialSourceError) { await serveSignedOut(profile); return {}; }
+    await serveSignedOut(profile, error instanceof AccessEndedError ? 'access_ended' : 'unreachable');
+    return { degraded: error };
   }
   const connection = serveStdio(() => {
     const server = new McpServer({ name: 'o11-wallet', version }, {
@@ -154,4 +209,5 @@ export async function serveMcp(profile?: string) {
   process.stdin.once('end', () => void close());
   process.once('SIGINT', () => void close());
   process.once('SIGTERM', () => void close());
+  return {};
 }
