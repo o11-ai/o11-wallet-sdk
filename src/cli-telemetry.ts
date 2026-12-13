@@ -2,7 +2,7 @@ import { isatty } from "node:tty";
 import { reportFlagNames } from './cli-report-arguments.js';
 import { installIdSync, installTrackingEnabled, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
-import { lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
+import { disableCliTelemetry, lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
 import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, ostackFailureProperties, runEnvironment, subcommandName, telemetryEvent,
   type LoginMethod, type ProfileKind, type SpooledEvent } from "./cli-telemetry-events.js";
 import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
@@ -16,7 +16,7 @@ import type { LoginAuth } from "./browser-login.js";
 
 /**
  * Usage telemetry for one CLI process (see cli-install.ts for what is collected). Off with DO_NOT_TRACK=1 or
- * O11_TELEMETRY=0: then no install ID is read or created, no header is sent and nothing is written or posted.
+ * O11_TELEMETRY=0: then no install ID is read or created, only the opt-out header is sent and nothing is written or posted.
  * Events go to the local spool when they happen (login) or when the process exits (cli_command); a background process
  * posts the spool (cli-telemetry-spool.ts), so no command waits on delivery.
  */
@@ -30,11 +30,12 @@ export function profileKind(profile: string | undefined, config: { refreshToken?
 
 export function startCliTelemetry(version: string, argv: string[], known: (name: string) => boolean) {
   const enabled = installTrackingEnabled();
+  if (!enabled) disableCliTelemetry();
   const state: { command: string; subcommand?: string; phase: "parse" | "run"; error?: Properties; profileKind?: ProfileKind;
     runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { method: LoginMethod; started: number; auth?: LoginAuth } } =
     { command: "other", phase: "parse", transport: "http" };
   // A report's words are free text, so only the command's own flag names are kept.
-  const valued = ['--profile', '--card', '--run-id'];
+  const valued = ['--profile', '--card', '--run-id', '--intent'];
   const command = argv.filter((value, index) => !value.startsWith('-') && !valued.includes(argv[index - 1] ?? '') && value !== 'wallet')[0];
   const reporting = command === 'report' || command === 'feedback';
   const flags = flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));

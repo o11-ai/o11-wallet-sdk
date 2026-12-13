@@ -20,7 +20,7 @@ export type Credentials = { accessToken: string; refreshToken?: string; expiresA
 export type Save = (provider: AiProvider, credentials: Credentials) => Promise<void>;
 export type Sources = { profile?: string; env?: Record<string, string | undefined> };
 export type State = { state: 'done' | 'failed' | 'expired' | 'waiting'; detail?: string };
-export type Started = { url: string; code?: string; browserOpened: boolean };
+export type Started = { url: string; localUrl?: string; code?: string; browserOpened: boolean };
 
 const MINUTES = 30;
 const codePattern = /^[A-Za-z0-9._~#-]{8,512}$/;
@@ -104,7 +104,7 @@ const writeState = (dir: string, state: State) => writeFile(join(dir, 'state.jso
 async function started(dir: string): Promise<Started | undefined> {
   const link = await json(join(dir, 'link.json'));
   return link && typeof link.url === 'string'
-    ? { url: link.url, ...(typeof link.code === 'string' ? { code: link.code } : {}), browserOpened: existsSync(join(dir, 'browser-opened')) } : undefined;
+    ? { url: link.url, ...(typeof link.localUrl === 'string' ? { localUrl: link.localUrl } : {}), ...(typeof link.code === 'string' ? { code: link.code } : {}), browserOpened: existsSync(join(dir, 'browser-opened')) } : undefined;
 }
 
 /** Starts a sign-in, or reuses one still waiting so a link or code the person already has keeps working. */
@@ -122,7 +122,8 @@ export async function startLogin(provider: AiProvider, sources: Sources, options
     // The opener runs as the link appears; give it a moment so browserOpened is right.
     if (running) { for (let wait = 0; wait < 6 && browser && !running.browserOpened; wait++) { await Bun.sleep(500); running.browserOpened = existsSync(join(dir, 'browser-opened')); } return running; }
     const state = await readState(dir);
-    if (state) return state;
+    // The helper can publish its link and waiting state between these reads. Only terminal states end the search.
+    if (state && state.state !== 'waiting') return state;
     await Bun.sleep(500);
   }
   return { state: 'failed', detail: `${loginCommand(provider)[0]} did not show a link within a minute` };
@@ -158,7 +159,7 @@ export async function cancelLogin(provider: AiProvider, sources: Sources) {
 }
 
 /** The helper itself (`o11 login claude|codex --serve`). Runs detached until done or MINUTES pass. */
-export async function serveLogin(provider: AiProvider, sources: Sources, save: Save, options: { command?: string[] } = {}) {
+export async function serveLogin(provider: AiProvider, sources: Sources, save: Save, options: { command?: string[]; localLink?: boolean } = {}) {
   const dir = folder(provider, sources), home = join(dir, 'home');
   if (!existsSync(dir)) return;
   await writeFile(join(dir, 'pid'), String(process.pid), { mode: 0o600 });
@@ -166,9 +167,16 @@ export async function serveLogin(provider: AiProvider, sources: Sources, save: S
   let raw = '';
   const decoder = new TextDecoder();
   const opener = existsSync(join(dir, 'open-browser')) ? join(dir, 'open-browser') : undefined;
+  if (!options.command && !Bun.which(loginCommand(provider)[0]!)) {
+    await writeState(dir, { state: 'failed', detail: 'Install ' + provider + ' on this computer to connect it.' });
+    await rm(join(dir, 'pid'), { force: true });
+    await rm(home, { recursive: true, force: true });
+    return;
+  }
   const child = Bun.spawn(options.command ?? loginCommand(provider), { cwd: home, env: loginEnvironment(provider, sources.env ?? process.env, home, opener),
     terminal: { cols: 1000, rows: 50, data(_terminal, data) { raw += decoder.decode(data, { stream: true }); } } });
-  const deadline = Date.now() + MINUTES * 60_000;
+  let page: ReturnType<typeof import('./device-link.js').deviceLink> | undefined;
+  const deadline = Date.now() + (options.localLink && provider === 'codex' ? 15 : MINUTES) * 60_000;
   const lastLine = (from = 0) => plainTerminalText(raw.slice(from)).split('\n').map(line => line.trim()).filter(line => line && !line.includes('sk-ant')).at(-1)?.slice(0, 200);
   const result = async (ended = false) => provider === 'claude' ? setupTokenLogin(raw, ended) : readCodexCredentials(home);
   let state: State = { state: 'expired', detail: `The sign-in was not approved in time. Run o11 login ${provider} for a new link.` };
@@ -176,6 +184,14 @@ export async function serveLogin(provider: AiProvider, sources: Sources, save: S
     let link = loginLink(provider, raw);
     while (!link && Date.now() < deadline && child.exitCode === null) { await Bun.sleep(300); link = loginLink(provider, raw); }
     if (!link) { state = { state: 'failed', detail: lastLine() ?? `${loginCommand(provider)[0]} did not start` }; return; }
+    if (options.localLink && provider === 'codex' && link.code && link.url === 'https://auth.openai.com/codex/device') {
+      const original = link;
+      page = (await import('./device-link.js')).deviceLink(link.code, async () => {
+        // Once opened, retry through the still-running device flow instead of returning a spent URL.
+        await writeFile(join(dir, 'link.json'), JSON.stringify({ url: original.url, code: original.code }), { mode: 0o600 });
+      });
+      link.localUrl = page.url;
+    }
     await writeFile(join(dir, 'link.json'), JSON.stringify(link), { mode: 0o600 });
     await writeState(dir, { state: 'waiting' });
     let credentials: Credentials | undefined, pasted: { at: number; until: number } | undefined;
@@ -203,6 +219,7 @@ export async function serveLogin(provider: AiProvider, sources: Sources, save: S
   } catch (error) {
     state = { state: 'failed', detail: message(error) };
   } finally {
+    page?.close();
     child.kill();
     // The agent's own folder holds the login (and, with Codex, a refresh token): it goes as soon as o11 has it.
     await rm(home, { recursive: true, force: true });

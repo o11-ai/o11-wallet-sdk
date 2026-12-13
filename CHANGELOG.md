@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.1.95
+
+**Added**
+- Use `o11 login links` after setup to connect Claude or Codex from your existing o11 profile. Open the provider approval link without signing into the dashboard.
+
+## 0.1.94
+
+**Added**
+- `discover` shows the required value when a numeric field accepts only one number.
+- `discover` shows available unit rates and the share of verified ratings marked useful. `call --help` shows how to read several saved rows without another purchase.
+- `discover` can show recent execution times, text coverage in sampled rows and median charges for variable-price tools. Use the current quote to set your spending limit.
+
+**Fixed**
+- Large result previews now keep excerpts from the source document when a long list of replies would otherwise hide it.
+
+## 0.1.93
+
+**Added**
+- Share a short task summary with o11 using `--intent` on supported signed-in commands. The flag is optional and respects your telemetry setting. Leave out private details and credentials.
+
 ## 0.1.92
 
 **Fixed**

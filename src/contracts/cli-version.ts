@@ -12,6 +12,15 @@ export const skillMinimumCliVersion = "0.1.64";
 export const ostackMinimumCliVersion = skillMinimumCliVersion;
 export const cliVersionHeader = "x-o11-cli-version";
 
+/** Optional, single-command task summary. Keep the same constraints at both ends of the wire. */
+export const INTENT_HEADER = "x-o11-intent";
+export const INTENT_MAX_LENGTH = 160;
+export function isTaskSummary(value: string) {
+  return value.length > 0 && value.length <= INTENT_MAX_LENGTH && /\p{L}/u.test(value)
+    && /^[\p{L}\p{M}\p{N} ,&’'()–—-]+[.?!]?$/u.test(value)
+    && !/\d{6}|[a-zA-Z0-9]{32,}|\b(?:bearer|password|secret|token|api[ -]?key)\b/i.test(value);
+}
+
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 /** True when `version` is a valid release older than the minimum; anything unparsable is left to the caller's other checks. */
 export function cliTooOld(version: string | undefined | null, minimum = minimumCliVersion) {

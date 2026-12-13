@@ -33,7 +33,7 @@ export { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError 
 import { serializedTokenProvider, TokenNotRenewableError, type AccessTokenProvider } from "./token-provider.js";
 import { sandboxRelayDownload } from "./client-sandbox-download.js";
 import { lostSubmission, streamToolCall, type StreamToolOptions } from "./call-streamed.js";
-import { noteWalletResponse, telemetryHeaders } from "./cli-telemetry-context.js";
+import { noteWalletResponse, taskHeaders, telemetryHeaders } from "./cli-telemetry-context.js";
 import { callHit, receiptHit, callFirstSchema, callFirstResultSchema, hitRuleSchema, providersSchema, providersResultSchema,
   type CallFirstResult, type HitRule, type ProvidersResult } from "./contracts/call-first.js";
 import { callFirstToEnd, type CallFirstOptions, type CallFirstRequest } from "./call-first.js";
@@ -145,7 +145,7 @@ export class ToolClient {
     let token = this.tokenProvider ? await this.tokenProvider.getAccessToken() : this.options.apiKey!;
     if (!token || /[\r\n]/.test(token)) throw new Error("The wallet token provider returned an invalid token");
     // The CLI's install ID when its usage telemetry is on (cli-telemetry-context.ts); empty for library use.
-    const tracking = telemetryHeaders();
+    const tracking = { ...telemetryHeaders(), ...taskHeaders(this.baseUrl) };
     const send = () => (this.options.fetch ?? fetch)(
       new URL(`/v1/${operation}`, this.baseUrl),
       {

@@ -9,7 +9,7 @@ import {
 import { profileTokenProvider, readConfig } from './config.js';
 import { walletOrigin } from './access-tokens.js';
 import { version } from '../package.json';
-import { telemetryHeaders } from './cli-telemetry-context.js';
+import { taskHeaders, telemetryHeaders } from './cli-telemetry-context.js';
 
 type Method = 'GET' | 'PUT' | 'PATCH' | 'POST' | 'DELETE';
 
@@ -64,10 +64,11 @@ export function walletRequester(profile: string | undefined) {
     const tokens = profileTokenProvider(profile, saved);
     let token = await tokens.getAccessToken();
     const bytes = body instanceof Uint8Array;
-    const send = () => fetch(new URL(path, walletOrigin(saved.baseUrl)), {
+    const target = new URL(path, walletOrigin(saved.baseUrl));
+    const send = () => fetch(target, {
       method, redirect: 'error', signal: AbortSignal.timeout(bytes ? 300_000 : 20_000),
       headers: {
-        Authorization: `Bearer ${token}`, ...telemetryHeaders(), ...(saved.customer ? { 'X-Customer': saved.customer } : {}),
+        Authorization: `Bearer ${token}`, ...telemetryHeaders(), ...taskHeaders(target), ...(saved.customer ? { 'X-Customer': saved.customer } : {}),
         ...(body === undefined ? {} : { 'Content-Type': bytes ? 'application/octet-stream' : 'application/json' }),
       },
       ...(body === undefined ? {} : { body: bytes ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body) }),

@@ -14,7 +14,7 @@ const usage = {
   claude: 'Use o11 login claude [--status] [--no-browser] [--wait] [--code CODE]',
   codex: 'Use o11 login codex [--status] [--wait]',
 };
-const allowed = { claude: ['--status', '--no-browser', '--wait', '--code', '--serve'], codex: ['--status', '--wait', '--serve'] };
+const allowed = { claude: ['--status', '--no-browser', '--wait', '--code', '--serve'], codex: ['--status', '--wait', '--serve', '--local-link'] };
 export type AiLoginDeps = { client: SandboxClient; sources: Sources; spawnHelper: (args: string[]) => void; interactive?: boolean };
 
 export function aiLoginArguments(provider: AiProvider, args: string[]) {
@@ -65,7 +65,7 @@ async function login(provider: AiProvider, flags: Record<string, string | true>,
     tell_person: 'Click Authorize in the tab that opened.', then_run: 'o11 login claude --wait',
     if_no_tab: `Send this link instead: ${started.url} and run o11 login claude --code <code> with the code the page shows.`, expires_in_minutes: 30 };
   return { provider, connected: false, browser_opened: false, needs_person: { url: started.url, finish: 'paste-code' },
-    tell_person: `Open this link, approve it, and send me the code it shows: ${started.url}`, then_run: 'o11 login claude --code <code>', expires_in_minutes: 30 };
+    tell_person: `Approve Claude here: ${started.url}. If it shows a code, enter it privately in your terminal with o11 login claude.`, then_run: 'o11 login claude --wait', expires_in_minutes: 30 };
 }
 
 /** Runs `o11 login|logout claude|codex`. Returns undefined for the helper, which prints nothing. */
@@ -78,7 +78,8 @@ export async function aiLoginCommand(command: 'login' | 'logout', provider: AiPr
     return { ...data, provider, removed: true, note: `o11 no longer keeps your ${provider} login, and new sandboxes come up without it. Run o11 login ${provider} to bring it back.` };
   }
   const flags = aiLoginArguments(provider, args);
-  if (flags['--serve']) { await serveLogin(provider, deps.sources, save); return undefined; }
+  if (flags['--local-link'] && !flags['--serve']) throw new Error(usage[provider]);
+  if (flags['--serve']) { await serveLogin(provider, deps.sources, save, { localLink: Boolean(flags['--local-link']) }); return undefined; }
   if (flags['--status']) return statusOf(deps.client, provider);
   if (typeof flags['--code'] === 'string') return finished(await finishLogin(flags['--code'], deps.sources), deps, provider);
   if (flags['--wait']) return finished(await waitLogin(provider, deps.sources, 300), deps, provider);

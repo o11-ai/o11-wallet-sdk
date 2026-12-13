@@ -82,13 +82,14 @@ const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'ca
 const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack', 'feedback'];
 const inputFlags = '  --query KEY=VALUE, --path KEY=VALUE, --header "NAME: VALUE"\n  --credential-mode customer --connection ID, --max-cost-micros N';
 const details: Partial<Record<keyof typeof commands, string>> = {
-  login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --mcp signs in through an o11 MCP your agent already has: it prints a challenge for the MCP tool connect_cli;\n    --mcp --code CODE then connects for up to 24 hours, with no browser or email\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
+  login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --mcp signs in through an o11 MCP your agent already has: it prints a challenge for the MCP tool connect_cli;\n    --mcp --code CODE then connects for up to 24 hours, with no browser or email\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login links [claude|codex] [--local] prepares provider links using this o11 login. Use --local only for a browser on this computer\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
   discover: `  --provider KEY, --cursor CURSOR, --limit N, --detailed\n  --providers lists provider keys for --provider.
   Search one capability at a time. Use short terms for the input, action and desired output.
   Leading matches show up to six flat --input keys in requiredInputs. Use inspect for types and constraints,
   especially when inspectForInputs is true.
-  Compact results[] vs --detailed items[]: id and endpoint_id = id; usd_per_call = price.micros / 1000000
-    (null for variable prices); price_text = price.priceText; name, provider and score match. works, samples, usable_rate, usable_samples
+  Compare evidence quality first. For similar options compare total cost, including follow-up calls.
+  price_text may show a unit rate. For variable prices usd_per_call is null. Quote the input with o11 quote TOOL_ID --input JSON.
+  Compact results[] vs --detailed items[]: id and endpoint_id = id; name, provider and score match. works, samples, usable_rate, usable_samples
     and no_key_needed appear only in compact rows.\n  Up to ${discoveryFirstPageSize} results on the first page and ${discoveryPageSize} with a cursor.`,
   search: '  --preference 0-10, --max-effective-price-micros N, --limit N',
   mcp: `  A tool result over 16 KB is saved to a new private file in ~/.cache/o11/results ($XDG_CACHE_HOME/o11/results
@@ -146,7 +147,10 @@ const details: Partial<Record<keyof typeof commands, string>> = {
   Example: o11 first --step tomba.people.email.find --input '{"full_name":"Jane Doe","domain":"example.com"}' --hit '{"path":"data.email","contains":"@"}' \\
     --step findymail.search.name --input '{"name":"Jane Doe","domain":"example.com"}' --hit '{"path":"contact.email","contains":"@"}' \\
     --step blitzapi.people.email.find --input '{"person_linkedin_url":"https://www.linkedin.com/in/janedoe"}' --hit '{"path":"email","contains":"@"}'`,
-  call: `  Group a task's calls: export O11_RUN_ID=$(o11 session-id), then o11 run-status totals them.
+  call: `  --setup-sample INTENT:SOURCE[,SOURCE]  One approved read-only setup sample with --run-id, capped at $0.05.
+    Intent is contacts, companies, web, seo, social, media or other. Sources are request, project, conversation, memory or answer.
+    Use labels only. Never pass private context.
+  Group a task's calls: export O11_RUN_ID=$(o11 session-id), then o11 run-status totals them.
   Wait for required checks before starting dependent calls. Run only independent calls in parallel.
   Cite each claim from the returned evidence. Keep exact URLs, dates and units. Flag missing details.
   --input JSON|@FILE|@-  Provider fields, flat: --input '{"per_page":5,"person_titles[]":["Founder"]}'.
@@ -172,7 +176,9 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     whatever the outcome: a scheduler reads the charge and ID there while -o holds only the result. A call still
     running when the wait ends exits 2 with wait.outcome timed_out; its nextCommand (o11 status ID --wait, same files)
     finishes it without paying again.
-  Results over 16 KB go to outputFile.path. Read that file or use o11 status ID --result-find TEXT to search beyond the preview.
+  For overlapping searches try one first. Check saved results before buying extra details.
+  Results over 16 KB go to outputFile.path. Read that file or search with o11 status ID --result-find TEXT.
+  Use paths from resultPreview or resultLists[].more, e.g. o11 status ID --result-path 'items[0]' --result-path 'items[2]'.
   If a call is stopped before it answers, do not call again: o11 history --since 10m finds it, then o11 status ID --wait.
   Example: o11 call crustdata.companies.identify --input '{"domains":["stripe.com"]}'`,
   batch: `  --rows  A CSV, JSON or JSONL file, or the ID of an earlier list call (its rows, such as a people.search result).
@@ -336,11 +342,12 @@ export function commandHelp(program: string, command: string | undefined, args: 
   const all = args.includes('--all');
   // search works only where task search is enabled; discover is the dependable entry point.
   const names = all ? Object.keys(commands).filter(isWalletCommand).filter(name => !hiddenCommands.includes(name)) : quickCommands;
-  const heading = `${program} [--profile PROFILE] [--card ID] COMMAND`;
+  const heading = `${program} [--profile PROFILE] [--card ID] [--intent TEXT] COMMAND`;
   const rows = names.map(name => `  ${name.padEnd(all ? 19 : 11)} ${summary(name)}`);
   const footer = all ? `Use ${program} COMMAND --help for flags.` : `Use ${program} COMMAND --help for flags or ${program} --help --all for all commands.`;
   const start = `Start with ${program} providers CAPABILITY or ${program} providers --query "job", then ${program} first (your list, stops at the first hit) or ${program} call --hit (one step at a time).`;
-  return [heading, ...rows, start, footer].join('\n');
+  const intent = '--intent shares a short task summary with o11 for analytics on this signed-in command only. Optional. Omit private details and prompts. Telemetry opt-outs apply.';
+  return [heading, ...rows, start, intent, footer].join('\n');
 }
 
 export function inspectArguments(args: string[]) {

@@ -10,6 +10,7 @@ import { resultReadFields, resultPage, type ResultRead } from './contracts/resul
 import { receiptHit, type HitRule } from './contracts/call-first.js';
 import { dollarsToMicros } from './cli-batch.js';
 import { hitRuleArgument, hitValue, noHitExitCode, usd } from './cli-hit.js';
+import { sampleLabels, sampleLimitMicros } from './contracts/setup-sample.js';
 export { cliRecoveryCommand };
 
 export type ExecutionCommand = 'call' | 'status' | 'wait';
@@ -29,6 +30,7 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   }
   let timeoutMs: number | undefined, output: string | undefined, receipt: string | undefined, detailed = false, noWait = false, overwrite = false;
   let hit: HitRule | undefined, runMaxMicros: string | undefined;
+  let setupSample: ReturnType<typeof sampleLabels>;
   const read: ResultRead = {};
   const extraPaths: string[] = [], extraFinds: string[] = [];
   for (let index = requestArguments.length; index < values.length; index++) {
@@ -80,6 +82,11 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
     } else if (flag === '--overwrite') {
       if (overwrite) throw new Error('Supply --overwrite once');
       overwrite = true;
+    } else if (command === 'call' && flag === '--setup-sample') {
+      if (setupSample) throw new Error('Supply --setup-sample once');
+      const [intent, sources, extra] = (values[++index] ?? '').split(':');
+      setupSample = sampleLabels({ intent, sources: sources?.split(',') });
+      if (!setupSample || extra !== undefined) throw new Error('Use --setup-sample INTENT:SOURCE[,SOURCE] with only the categories in o11 call --help');
     } else if (flag === '--hit' || command === 'call' && flag === '--run-max') {
       if ((flag === '--hit' ? hit : runMaxMicros) !== undefined) throw new Error(`Supply ${flag} once`);
       if (flag === '--hit') hit = hitRuleArgument(values[++index]);
@@ -114,7 +121,11 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   if (receipt !== undefined && output !== undefined && resolve(receipt) === resolve(output)) throw new Error('Use different files for --receipt and -o');
   // A call waits for its result by default, like a plain HTTP request; --no-wait prints the queued receipt.
   const defaultWait = command === 'wait' || command === 'call' && !noWait ? defaultCallWaitMs : undefined;
-  return { requestArguments, timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths, extraFinds };
+  if (setupSample) {
+    runMaxMicros ??= sampleLimitMicros;
+    if (BigInt(runMaxMicros) > BigInt(sampleLimitMicros)) throw new Error('A setup sample costs at most $0.05');
+  }
+  return { requestArguments, ...(setupSample ? { setupSample } : {}), timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths, extraFinds };
 }
 
 function unsuccessful(receipt: InvocationReceipt) {
@@ -205,7 +216,9 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
   // --run-max caps the whole run (settled charges plus holds), so the call names the run it belongs to.
   if (options.runMaxMicros && context.runIdSupplied === false)
     process.stderr.write(`o11: --run-max caps run ${client.runId}, which only this call uses. Pass --run-id ${client.runId} (or export O11_RUN_ID) on later calls to share the maximum.\n`);
-  const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? crypto.randomUUID(),
+  if (options.setupSample && context.runIdSupplied === false) throw new Error('Use one explicit --run-id for the setup sample and any recovery');
+  const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? (options.setupSample ? client.runId : crypto.randomUUID()),
+    ...(options.setupSample ? { setupSample: options.setupSample } : {}),
     ...(options.hit === undefined ? {} : { hit: options.hit }),
     ...(options.runMaxMicros ? { runMaxMicros: options.runMaxMicros, runId: client.runId } : {}) };
   const reservation = options.output ? await reserveOutputFile(options.output, options.overwrite) : undefined;

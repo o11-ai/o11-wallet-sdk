@@ -13,6 +13,8 @@ Read [customizing.md](references/customizing.md) before writing any file.
 
 ## Sign in
 
+Leave `--intent` off by default. Only if the user explicitly asks to share a short task summary with o11 for analytics, and `o11 --help` lists the flag, use it on one signed-in command. Never submit a prompt, identity, URL or private data. Do not save this flag in a schedule.
+
 Ostack uses the person's own o11 sign-in on the default profile (no `--profile`), so scheduled runs find it. When `o11 ostack doctor`'s `login` check passes, keep that sign-in and ignore any key in the prompt.
 
 When it fails and the user's prompt includes a `Private API key` (the setup prompt copied from the Ostack page in their wallet, with its `Wallet`, `Card ID` and expiry), that key is their own sign-in, handed over on purpose: use it instead of browser approval. Pass it on stdin to `o11 login --server <the prompt's Wallet> --key-stdin`, with no `--profile`; the CLI trades it for its own saved key, so it stops working once used. Never open a browser for it, repeat it in your replies, or put it in URLs or source control. If it expired before its first use ("Unused key expires at"), ask the user to copy a fresh setup prompt from the Ostack page.

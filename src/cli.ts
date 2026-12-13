@@ -19,6 +19,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { version } from '../package.json';
 import { browserLogin, keyStdinOptions, manualBrowserLogin } from './browser-login.js';
+import { useIntent } from './cli-telemetry-context.js';
 import { profileKind, startCliTelemetry } from './cli-telemetry.js';
 import { LoginFailedError, NotLoggedInError } from './login-errors.js';
 import { fundingLinks, fundingNextStep } from './cli-funding-links.js';
@@ -109,6 +110,7 @@ async function jsonInput(values = args): Promise<unknown> {
   return JSON.parse(file === '-' ? await Bun.stdin.text() : await readFile(file, 'utf8'));
 }
 function validateArguments() {
+  if (command === 'login' && args[0] === 'links') return;
   // `o11 login claude|codex` and `o11 logout claude|codex` check their own arguments (cli-ai-login.ts).
   if ((command === 'login' || command === 'logout') && ['claude', 'codex'].includes(args[0] ?? '')) return;
   if (command === 'sandbox') { if (isSandboxComposite(args)) return; if (args[0] === 'forward') { sandboxForwardArguments(args); return; } if (sandboxSshActions.some(action => action === args[0])) { sandboxSshArguments(args); return; } if (['copy', 'cp', 'scp'].includes(args[0] ?? '')) sandboxCopyArguments(args); else sandboxArguments(args); return; }
@@ -465,6 +467,7 @@ try {
   const values = process.argv.slice(2);
   const selected: string[] = [];
   let profileFlag = false;
+  let hasIntent = false;
   for (let index = 0; index < values.length; index++) {
     if (values[index] === "--") { selected.push(...values.slice(index)); break; }
     if (values[index] === '--card' && selected.length === 0) {
@@ -474,6 +477,13 @@ try {
     }
     // In a report the words are free text: `report the --run-id flag fails` is not a run.
     const chosen = selected[0] === 'wallet' ? selected[1] : selected[0];
+    // After report or feedback, words including --intent belong to the report itself.
+    const flag = values[index]!;
+    if (chosen !== 'report' && chosen !== 'feedback' && (flag === '--intent' || flag.startsWith('--intent='))) {
+      hasIntent = true;
+      useIntent(flag === '--intent' ? values[++index] : flag.slice('--intent='.length));
+      continue;
+    }
     const reportText = (chosen === 'report' || chosen === 'feedback') && !z.uuid().safeParse(values[index + 1]).success;
     if (values[index] === '--run-id' && !reportText) {
       if (runId) throw new Error('Supply --run-id once with a UUID');
@@ -497,6 +507,7 @@ try {
   if (command === 'kit') command = 'ostack';
   // `o11 feedback ...` files the same report.
   if (command === 'feedback') command = 'report';
+  if (command === 'mcp' && hasIntent) throw new Error('--intent applies to a single command, not an MCP session.');
   if (command !== "mcp") runId ??= process.env.O11_RUN_ID;
   if (command !== 'login') {
     const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
@@ -556,7 +567,8 @@ try {
     const config = await readConfig(profile, { refresh: false });
     const { checkCliUpdate, updateCli } = await import('./cli-update.js');
     print(await (args.includes('--check') ? checkCliUpdate(config.baseUrl) : updateCli(config.baseUrl)));
-  } else if ((command === 'login' || command === 'logout') && (args[0] === 'claude' || args[0] === 'codex')) {
+  } else if (command === 'login' && args[0] === 'links' ||
+    (command === 'login' || command === 'logout') && (args[0] === 'claude' || args[0] === 'codex')) {
     // A Claude or ChatGPT login kept by o11 for every sandbox (cli-ai-login.ts).
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     const config = await readConfig(profile);
@@ -564,10 +576,16 @@ try {
     const { aiLoginCommand, saveToO11 } = await import('./cli-ai-login.js');
     const spawnHelper = (helperArgs: string[]) => Bun.spawn([...recoveryInvocation, ...(profile ? ['--profile', profile] : []), 'login', ...helperArgs],
       { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true, env: { ...process.env, O11_CLI_UPDATE_REEXEC: process.env.O11_CLI_UPDATE_REEXEC ?? 'helper' } }).unref();
-    const outcome = await aiLoginCommand(command, args[0], args.slice(1), { client, sources: { profile }, spawnHelper,
-      interactive: Boolean(process.stdin.isTTY && process.stderr.isTTY) && !jsonOutput }, saveToO11(client));
-    if (outcome !== undefined) print(outcome);
-    if (outcome && 'connected' in outcome && outcome.connected === false && 'state' in outcome && outcome.state !== 'waiting') process.exitCode = 1;
+    if (args[0] === 'links') {
+      const { loginLinks, linkProviders } = await import('./login-links.js');
+      const local = args.at(-1) === '--local';
+      print(await loginLinks(linkProviders(args.slice(1, local ? -1 : undefined)), { client, sources: { profile }, spawnHelper }, local));
+    } else {
+      const outcome = await aiLoginCommand(command, args[0], args.slice(1), { client, sources: { profile }, spawnHelper,
+        interactive: Boolean(process.stdin.isTTY && process.stderr.isTTY) && !jsonOutput }, saveToO11(client));
+      if (outcome !== undefined) print(outcome);
+      if (outcome && 'connected' in outcome && outcome.connected === false && 'state' in outcome && outcome.state !== 'waiting') process.exitCode = 1;
+    }
   } else if (command === 'logout') {
     const selected = profile ?? process.env.O11_TOOLS_PROFILE ?? await activeKeyProfile();
     await clearConfig(selected);

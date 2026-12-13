@@ -1,5 +1,6 @@
 import { listingOperationDescriptions, listingOperationSchemas, listingReviewSchema, purchaseReviewSchema, reviewFields } from "./listings.js";
 import { z } from "zod";
+import { sampleIntents, sampleSources } from "./setup-sample.js";
 import { sandboxRequestSchema } from "./sandboxes.js";
 import { invocationSchema, inputSchema, moneySchema } from "./index.js";
 import { purchaseOperationSchemas, purchaseOperationDescriptions } from "./purchases.js";
@@ -175,6 +176,9 @@ export const publicOperationSchemas = {
     acceptRecurring: z.boolean().default(false),
     runId: z.uuid().optional(),
     runMaxMicros: runMaxSchema,
+    setupSample: z.strictObject({
+      intent: z.enum(sampleIntents), sources: z.array(z.enum(sampleSources)).min(1).max(sampleSources.length),
+    }).optional().describe("Only for the approved first setup sample. Send categories, never the underlying context."),
     hit: hitRuleSchema.optional().describe("Your rule for a hit, checked against this call's result: a field path, a condition such as {\"path\":\"data.email\",\"contains\":\"@\"}, or a list of them; providers gives each tool's ready rule. The finished receipt then carries hit: {hit, basis, reason}; a call that can still finish has none yet. It changes nothing else about the call."),
   }),
   call_first: callFirstSchema,

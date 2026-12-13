@@ -1,3 +1,4 @@
+import { INTENT_HEADER, INTENT_MAX_LENGTH, isTaskSummary } from "./contracts/cli-version.js";
 import { withMcpClient, type AgentHost } from "./agent-host.js";
 /**
  * What the o11 CLI adds to its wallet requests when usage telemetry is on (cli-telemetry.ts). The SDK client reads it;
@@ -6,7 +7,9 @@ import { withMcpClient, type AgentHost } from "./agent-host.js";
  */
 export const installIdHeader = "x-o11-install-id";
 
-let enabled = false, installId: string | undefined;
+let enabled: boolean | undefined, installId: string | undefined;
+/** Tell the wallet to omit intent even when a caller explicitly tags a sample. SDK library use leaves this unset. */
+export function disableCliTelemetry() { enabled = false; }
 /** The last wallet answer this process saw: cli_command reports its status and IDs, never its body. */
 export const lastWalletResponse: { status?: number; requestId?: string; callId?: string } = {};
 
@@ -62,8 +65,25 @@ export function mcpSessionMark(): { value?: "pending" | "start"; settle(accepted
   return { value: "start", settle(accepted) { if (bridge === "sending") bridge = accepted ? "open" : "start"; } };
 }
 
+let intent: string | undefined;
+export function useIntent(input: string | undefined) {
+  if (intent !== undefined) throw new Error("Supply --intent only once.");
+  const summary = input?.trim();
+  if (!summary || summary.startsWith("-") || !isTaskSummary(summary)) {
+    throw new Error(`Use --intent with a short task summary (up to ${INTENT_MAX_LENGTH} characters). Omit private details, links, keys and prompts.`);
+  }
+  intent = encodeURIComponent(summary);
+}
+
+/** Only signed-in API requests opt in here. Login, telemetry and third-party URLs never receive a task summary. */
+export function taskHeaders(wallet: URL): Record<string, string> {
+  if (!enabled || !intent || wallet.origin !== "https://go.o11.ai") return {};
+  return { [INTENT_HEADER]: intent };
+}
+
 /** `x-o11-install-id`, the agent host and, under `o11 mcp`, the agent's name for a wallet request, or nothing when telemetry is off. */
 export function telemetryHeaders(): Record<string, string> {
+  if (enabled === false) return { DNT: "1" };
   return { ...(installId ? { [installIdHeader]: installId } : {}),
     ...(agentHost ? { [agentHostHeader]: agentHost.host, [agentHostRawHeader]: agentHost.raw } : {}),
     ...(mcpClient ? { [mcpClientHeader]: mcpClient } : {}) };

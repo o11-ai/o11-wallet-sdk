@@ -73,10 +73,10 @@ function priority(key: string, value: unknown) {
 const prose = /^(?:text|selftext|body|snippet|excerpt|summary|description|content|markdown)$/i;
 function evidencePriority(key: string, value: unknown) {
   if (typeof value === "number" || typeof value === "string" && value.length <= 350) {
-    if (/^(?:id|title|headline|url|link)$/i.test(key)) return -3;
-    if (/^(?:author|date|published|published_?at|created|created_?at(?:_?iso)?)$/i.test(key)) return -2;
+    if (/^(?:id|title|headline|url|link)$/i.test(key)) return -4;
+    if (/^(?:author|date|published|published_?at|created|created_?at(?:_?iso)?)$/i.test(key)) return -3;
   }
-  if (prose.test(key) && typeof value === "string" && value) return -1;
+  if (prose.test(key) && typeof value === "string" && value) return -2;
   return priority(key, value);
 }
 
@@ -96,7 +96,7 @@ function rowLabel(row: Row) {
 // Limit both the number of rows visited and the extra bytes in an escaped MCP text block.
 function indexRows(result: unknown, preview: unknown, lists: ResultList[], budget: number) {
   for (const list of lists) {
-    if (budget < 64) return budget;
+    if (budget < 64) return;
     const { path } = list;
     const rows = path ? ownValueAt(result, path) : result;
     const shown = path ? ownValueAt(preview, path) : preview;
@@ -110,15 +110,44 @@ function indexRows(result: unknown, preview: unknown, lists: ResultList[], budge
       const text = prefix(label, 96);
       const title = text.length === label.length ? text : text + "…";
       const cost = bytes(JSON.stringify({ [key]: title })) + (list.more ? 0 : 16);
-      if (cost > budget) return budget;
+      if (cost > budget) return;
       (list.more ??= {})[key] = title;
       budget -= cost;
     }
   }
-  return budget;
 }
 
-export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_000, dropExtras?: (() => void)[]) {
+// A document beside a list often contains the source for all the rows. Restore missing
+// scalars only. Account for the escaping of each field inside an MCP text block.
+function documentExcerpt(doc: Row, prior: Row | undefined, space: number) {
+  const excerpt: Row = Object.create(null);
+  // Prefer plain text to markup, then counters and other secondary fields.
+  const rank = (key: string) => /^(?:content|body)_?html$/i.test(key) && typeof doc[key] === "string"
+    ? -1 : evidencePriority(key, doc[key]);
+  const fields = Object.keys(doc).filter(key => key.length <= 160 && (!prior || !Object.hasOwn(prior, key))
+    && (doc[key] === null || typeof doc[key] !== "object"));
+  for (const key of fields.sort((a, b) => rank(a) - rank(b))) {
+    if (space < 16) break;
+    let value = doc[key];
+    if (typeof value === "string") {
+      const allowance = Math.min(600, space - bytes(JSON.stringify({ [key]: "" })) - 3);
+      if (allowance < 10) continue;
+      const part = pagePrefix(value, allowance);
+      if (part.length < value.length) {
+        if (/^(?:url|link|id)$/i.test(key)) continue;
+        value = part + "…";
+      }
+    }
+    const cost = bytes(JSON.stringify({ [key]: value }));
+    if (cost > space) continue;
+    excerpt[key] = value;
+    space -= cost;
+  }
+  // Select by priority but keep the supplier's field order.
+  return Object.fromEntries(Object.keys(doc).filter(key => Object.hasOwn(excerpt, key)).map(key => [key, excerpt[key]]));
+}
+
+export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_000, dropExtras?: (() => void)[], documentReserve = 0) {
   const lists: ResultList[] = [];
   function take(value: unknown, path: string, space: number, depth: number): unknown {
     if (typeof value === "string") {
@@ -158,13 +187,16 @@ export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_0
     return shown;
   }
   const resultPreview = take(result, "", budget, 0);
-  indexBudget = indexRows(result, resultPreview, lists, indexBudget);
-  // A large related list can leave no room for its document. Use only the optional
-  // heading budget for missing fields, never displace rows or change their indices.
+  // Spend optional bytes on the source before adding more headings. Never
+  // displace the original row prefix or change a row index.
+  let remaining = indexBudget + documentReserve;
+  const parents = new Set<string>();
   for (const { path } of lists) {
-    if (indexBudget < 128) break;
+    if (remaining < 128) break;
     if (!path || path.includes("[")) continue;
     const parent = path.slice(0, Math.max(0, path.lastIndexOf(".")));
+    if (parents.has(parent)) continue;
+    parents.add(parent);
     const source = parent ? ownValueAt(result, parent) : result;
     const shown = parent ? ownValueAt(resultPreview, parent) : resultPreview;
     if (!record(source) || !record(shown)) continue;
@@ -172,18 +204,17 @@ export function previewResult(result: unknown, budget = 4_096, indexBudget = 2_0
       const doc = source[key], prior = shown[key];
       if (key.length > 160 || !record(doc) || priority(key, doc) !== 2 || !rowLabel(doc)) continue;
       if ((prior !== undefined && !record(prior)) || Object.keys(doc).length > 256) continue;
-      // Keep only scalar evidence. Nested collections already have their own indexing rules.
-      const fields = Object.entries(doc).filter(([field, value]) =>
-        (!prior || !Object.hasOwn(prior, field)) && (value === null || typeof value !== "object"));
-      const extra = take(Object.fromEntries(fields), "", Math.min(1_200, indexBudget - bytes(key) - 32), 0);
-      if (!record(extra) || !Object.keys(extra).length) continue;
+      const space = Math.min(1_200, remaining - bytes(JSON.stringify({ [key]: {} })) - 2);
+      const extra = documentExcerpt(doc, prior, space);
+      if (!Object.keys(extra).length) continue;
       const cost = bytes(JSON.stringify({ [key]: extra })) + 2;
-      if (cost > indexBudget) continue;
+      if (cost > remaining) continue;
       shown[key] = { ...extra, ...prior };
       dropExtras?.push(() => { if (prior === undefined) delete shown[key]; else shown[key] = prior; });
-      indexBudget -= cost;
+      remaining -= cost;
       break;
     }
   }
+  indexRows(result, resultPreview, lists, Math.min(indexBudget, remaining));
   return { resultPreview, resultLists: lists };
 }

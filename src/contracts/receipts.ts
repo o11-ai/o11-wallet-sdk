@@ -117,12 +117,20 @@ export const compactDiscoverySchema = z.object({
   suggested: discoverySuggestedSchema,
   results: z.array(z.object({
     endpoint_id: z.string(), name: z.string(), provider: z.string(), bulk: z.literal(true).optional(),
+    recent: z.object({
+      p50Ms: z.number().int().nonnegative().optional(), timedCalls: z.number().int().positive().optional(),
+      medianPaidMicros: z.string().regex(/^\d+$/).optional(), paidCalls: z.number().int().positive().optional(),
+      sampledRows: z.number().int().positive().optional(), rowsWithText: z.number().int().nonnegative().optional(),
+      rating: z.number().min(0).max(1).optional(), ratings: z.number().int().positive().optional(),
+    }).optional(),
     usd_per_call: z.number().nonnegative().nullable(), price_text: z.string().nullable().optional(), no_key_needed: z.boolean(),
     score: z.number().nonnegative().nullable(), works: z.number().min(0).max(1).nullable(),
     samples: z.number().int().nonnegative().nullable(),
     usable_rate: z.number().min(0).max(1).nullable().optional(),
     usable_samples: z.number().int().nonnegative().nullable().optional(),
     inputHints: discoveryInputHintsSchema.optional(), inspectForInputs: z.literal(true).optional(),
+    // Older SDKs strip unknown row fields but reject new variants inside inputHints.
+    fixedInputs: z.record(z.string(), z.number()).optional(),
     requiredInputs: z.array(z.string()).max(6).optional(), write: z.boolean().optional(), recurring: z.boolean().optional(),
   })),
   cursor: z.string().optional(),
