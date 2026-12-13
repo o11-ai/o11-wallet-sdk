@@ -90,6 +90,9 @@ const commands = `  operation REQUEST_UUID          Check a previous request bef
   network-policy NAME             Change outbound rules now. E2B: --allow-out/--deny-out. Vercel: --network-policy
   desktop NAME [--open]           One-use link to the sandbox's desktop
   browser NAME                   Show only a browser
+    --url https://site/path --expect "Sign in"  On an E2B desktop, open a fresh Chrome window and verify the exact address
+                                  and visible, enabled control. Works with desktop or browser. Use a public URL without secrets.
+                                  Without both flags a plain viewer link has screenVerified=false. Check the screen before sharing.
                                   E2B needs --template desktop and public traffic enabled. The link requires owner sign-in.
     browser NAME --browser-profile /PATH   Boat: Chrome profile folder in the sandbox (--profile /PATH also works)
   stop|pause NAME                 Stop compute and keep the disk. E2B and Boat also keep memory when they can
@@ -185,23 +188,25 @@ Use --json for structured output. Provider keys stay on o11; every request goes 
 
 const reference = 'Use o11 sandbox COMMAND --help for options or o11 sandbox --help --all for the full reference.';
 const overview = `o11 sandbox <command> [NAME|ID] [options] [--json]
-Use one name or ID across commands. New VMs use E2B.
-  run -- COMMAND [ARG...]           Create, run and delete. Add --push DIR to run a project
-  run --name NAME --keep -- pwd     Start and keep a VM. Continue with exec NAME
-  create --name NAME --shell-only   Skip guest setup and login. Use exec or files once running
+New VMs use E2B.
+  run -- COMMAND [ARG...]           Run once. Add --push DIR for a project
+  run --name NAME --keep -- pwd     Keep the VM for exec NAME
+  create --name NAME --shell-only   Skip guest setup and login
 
-  list                              Find your sandboxes
+  list                              Find VMs
   info NAME                         State, configuration and expiry
   create --name NAME [--ttl SECONDS]   Start a VM (desktop by default)
-  create --name NAME --repo OWNER/REPO   Clone public GitHub on first create
-  get-or-create --name NAME [--resume]   Reuse a named VM or create one
-  desktop NAME [--open]             Get a one-use link or open it here
+  create --name NAME --repo OWNER/REPO   Clone a public GitHub repo
+  get-or-create --name NAME [--resume]   Reuse or create a VM
+  desktop NAME [--open]             One-use viewer link
+    --url https://site/path --expect "Sign in"   Check the page and control
+  login NAME --login o11            Verify a scoped child login
   terminal NAME                     Interactive shell
   ssh NAME                          OpenSSH through o11
   exec NAME "shell command"         Run now. Add --detached for a command ID
   exec NAME -- COMMAND [ARG...]     Pass separate arguments
   attach NAME --command-id ID       Follow live output
-  processes NAME                    Running commands
+  processes NAME                    Active commands
   command-status NAME --command-id ID   State and exit code
   logs NAME --command-id ID         Command output
   files list NAME --path DIR
@@ -217,8 +222,8 @@ Use one name or ID across commands. New VMs use E2B.
   usage NAME                        Billing details
   operation REQUEST_UUID            Check an uncertain request before retrying
 
-Standard create checks for a saved Claude or Codex login. Use --sign-in-later to defer.
-Compute is billed to your wallet or connected account. E2B pauses by default after 1800 seconds.
+Create checks for a saved Claude or Codex login. Defer with --sign-in-later.
+Your wallet or connected account pays. E2B pauses after 1800s by default.
 ${reference}`;
 
 // A command starts at indent two. Keep its flags and continuation lines with the same reference entry.

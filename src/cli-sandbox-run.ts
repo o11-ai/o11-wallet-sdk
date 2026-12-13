@@ -331,14 +331,22 @@ export async function sandboxComposite(client: Client, relay: Relay, args: strin
   if (verb === 'desktop' || verb === 'browser') {
     // Vercel installs its desktop on first use and answers "still installing" until it is up; wait for it here.
     const input = await buildCreate(args);
-    const { open, browserOnly, ...params } = input.params;
+    const { open, browserOnly, url: destination, expect, ...params } = input.params;
+    const { screenTarget, verifyScreen } = await import('./sandbox-screen.js');
+    const target = screenTarget(destination, expect);
     const request = { ...input, action: verb === 'browser' || browserOnly === true ? 'browser' : 'desktop', params };
     // Each request waits about 20 s in o11; the first install takes about a minute, slower images up to a few.
     for (const started = Date.now(); ;) {
       try {
         const result = await client.sandbox(request);
         const url = object(result.data).url;
-        return { exitCode: 0, result: open === true && typeof url === 'string' ? { ...result, opened: await openLink(url) } : result };
+        if (typeof url !== 'string') return { exitCode: 2, result };
+        if (target) await verifyScreen(client, result, target);
+        const expires = object(result.data).expiresAt;
+        if (target && (typeof expires !== 'string' || !(Date.parse(expires) > Date.now() + 15_000)))
+          throw new Error('The viewer link is expiring. Extend the VM if needed and check the screen again.');
+        return { exitCode: 0, result: { ...result, screenVerified: Boolean(target),
+          ...(open === true ? { opened: await openLink(url) } : {}) } };
       } catch (error) {
         // client.sandbox wraps the wallet error; its message is in cause.response.message.
         const response = object(object((error as { cause?: unknown }).cause).response);

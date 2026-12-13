@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.1.96
+
+**Added**
+- Check the page and a visible control before sharing an E2B desktop or browser link with `--url` and `--expect`. Child o11 sign-in now checks card access from the VM.
+
 ## 0.1.95
 
 **Added**

@@ -17,7 +17,7 @@ const textFlags = new Set(['connection', 'cursor', 'from-sandbox', 'name', 'user
   // File text and command input stay as typed: --content 123 writes the three characters 123.
   'content', 'input', 'source', 'destination', 'command', 'repo', 'branch',
   // Octal modes (--mode 600) and file paths stay text too.
-  'mode', 'browser-profile', 'profile', 'out', 'to', 'mount']);
+  'mode', 'expect', 'browser-profile', 'profile', 'out', 'to', 'mount']);
 const textFlag = (flag: string) => flag.endsWith('-id') || textFlags.has(flag);
 const keyName = (flag: string) => flag.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
 function jsonValue(value: string): SandboxInput['params'][string] {

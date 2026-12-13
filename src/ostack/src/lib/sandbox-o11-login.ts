@@ -67,5 +67,7 @@ export function o11LoginScript(origin: string, lock = '') {
     // The wallet writes the key file with its default mode; the folder is 0700, but keep the file owner-only too.
     'chmod 600 -- "$f"',
     `"$o" login --server ${shellLiteral(origin)} --key-stdin < "$f" >/dev/null`,
+    // Confirm the saved child credential works from a fresh CLI process, with no parent secret or card data in output.
+    '"$o" cards --json >/dev/null 2>&1 || { echo "Could not verify the child card from this sandbox" >&2; exit 1; }',
     '"$o" setup >/dev/null 2>&1 || true', 'printf signed-in'].join('\n');
 }
