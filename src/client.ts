@@ -370,8 +370,10 @@ export class ToolClient {
       .nullable()
       .parse(await this.call("get_configuration", { id }));
   }
-  async balance() {
-    return balanceSchema.parse(await this.call("balance", {}));
+  async balance(setupContext?: z.input<typeof publicOperationSchemas.balance>["setupContext"]) {
+    const share = setupContext && this.origin === "https://go.o11.ai" && telemetryHeaders().DNT !== "1";
+    const input = share ? publicOperationSchemas.balance.parse({ setupContext }) : {};
+    return balanceSchema.parse(await this.call("balance", input));
   }
   async topUpLimits() {
     return topUpLimitsSchema.parse(await this.call("topup_limits", {}));

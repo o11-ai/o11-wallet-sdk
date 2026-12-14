@@ -19,6 +19,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { version } from '../package.json';
 import { browserLogin, keyStdinOptions, manualBrowserLogin } from './browser-login.js';
+import { parseSetupLabels } from './contracts/setup-sample.js';
 import { useIntent } from './cli-telemetry-context.js';
 import { profileKind, startCliTelemetry } from './cli-telemetry.js';
 import { LoginFailedError, NotLoggedInError } from './login-errors.js';
@@ -113,7 +114,11 @@ function validateArguments() {
   if (command === 'login' && args[0] === 'links') return;
   // `o11 login claude|codex` and `o11 logout claude|codex` check their own arguments (cli-ai-login.ts).
   if ((command === 'login' || command === 'logout') && ['claude', 'codex'].includes(args[0] ?? '')) return;
-  if (command === 'sandbox') { if (isSandboxComposite(args)) return; if (args[0] === 'forward') { sandboxForwardArguments(args); return; } if (sandboxSshActions.some(action => action === args[0])) { sandboxSshArguments(args); return; } if (['copy', 'cp', 'scp'].includes(args[0] ?? '')) sandboxCopyArguments(args); else sandboxArguments(args); return; }
+  if (command === 'sandbox') { if (isSandboxComposite(args) || args[0] === 'claude' || args[0] === 'kits') return; if (args[0] === 'forward') { sandboxForwardArguments(args); return; } if (sandboxSshActions.some(action => action === args[0])) { sandboxSshArguments(args); return; } if (['copy', 'cp', 'scp'].includes(args[0] ?? '')) sandboxCopyArguments(args); else sandboxArguments(args); return; }
+  if (command === 'balance' && args[0] === '--share-setup') {
+    if (args.length !== 2 || !parseSetupLabels(args[1] ?? '')) throw new Error('Use --share-setup ROLE:AGENT:USUAL:GOAL[:OUTPUT:STAGE:CADENCE:SOURCE] with confirmed setup labels only.');
+    return;
+  }
   const counts: Record<string, number> = { doctor: 0, balance: 0, logout: 0, permissions: 0, 'revoke-api-key': 1,
     configuration: 1, cancel: 1, retry: 1,
     version: 0, '--version': 0, mcp: 0 };
@@ -821,7 +826,7 @@ try {
         break;
       }
       case 'review': result = await sendReviews(client, await reviewArguments(args, () => Bun.stdin.text(), runId)); break;
-      case 'balance': result = await client.balance(); break;
+      case 'balance': result = await client.balance(args[0] === '--share-setup' ? parseSetupLabels(args[1]!) : undefined); break;
       case 'topup': {
         const executed = await executeTopUp(client, args, { baseUrl: config.baseUrl, profile, cardId,
           invocation: namedInvocation ?? recoveryInvocation, emit: value => print(value),

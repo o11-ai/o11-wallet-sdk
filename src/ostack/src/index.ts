@@ -8,3 +8,5 @@ export type {
   Answer, FileScope, PlaybookRemote, PlaybookValues, RemoteFile, RemoteFileVersion, RemoteSettings, RemoteSetup, SettingsPatch, TemplateCounts,
   RemoteVideo, RemoteVideoDetail, RemoteVideoFile, RemoteVideoVersion, VideoFileInput, VideoFileRole, VideoRemote,
 } from "./lib/remote.js";
+export { sandboxWorkspaceScript } from "./lib/sandbox-setup.js";
+export { AGENT_ENV } from "./lib/headless-agent.js";

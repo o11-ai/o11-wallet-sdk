@@ -4,10 +4,12 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Args } from "../lib/args.js";
 import { OstackError } from "../lib/errors.js";
-import { kitSkillFolders, removeKitSkills, syncKits, type KitResult, type KitTarget } from "../lib/kit-sync.js";
+import { kitSkillMarker, kitSkills, kitSkillStamp } from "../lib/kit-skills.js";
+import { adjusted, KIT_MARKER, kitSkillFolders, removeKitSkills, syncKits, type KitResult, type KitTarget } from "../lib/kit-sync.js";
 import { print } from "../lib/output.js";
-import { remote } from "../lib/remote.js";
+import { remote, type InstalledKit } from "../lib/remote.js";
 import { shippedSkills, skillAllowed as allowed } from "../lib/skill-catalog.js";
+import { matchesSkill } from "../lib/skill-integrity.js";
 import { VERSION } from "../lib/version.js";
 
 /** Where each coding agent reads personal skills from. */
@@ -27,9 +29,9 @@ const MARKER = ".o11-ostack";
  * The beta features granted to the signed-in person, or null when that cannot be read (signed out or offline).
  * Null means "unknown": beta skills are then left as they are rather than added or removed.
  */
-async function grantedFeatures(): Promise<string[] | null> {
+async function grantedFeatures(strict = false): Promise<string[] | null> {
   try {
-    return (await remote().setup()).access ?? [];
+    return (await remote().setup()).access ?? (strict ? null : []);
   } catch {
     return null;
   }
@@ -76,7 +78,7 @@ function writeSkill(dir: string, files: { path: string; text: string }[]): void 
 
 type Result = { host: Host; skill: string; status: "installed" | "updated" | "current" | "skipped" | "removed"; path: string; reason?: string };
 
-function installHost(host: Host, onlyRefresh: boolean, granted: string[] | null): Result[] {
+function installHost(host: Host, onlyRefresh: boolean, granted: string[] | null, strict = false): Result[] {
   const root = hostDir(host);
   const results: Result[] = [];
   const shipped = shippedSkills();
@@ -99,7 +101,7 @@ function installHost(host: Host, onlyRefresh: boolean, granted: string[] | null)
       results.push({ host, skill: skill.name, status: "skipped", path: dir, reason: "a folder not written by o11 is already there" });
       continue;
     }
-    if (version === stamp(skill.files)) {
+    if (version === stamp(skill.files) && (!strict || matchesSkill(dir, skill.files, MARKER, version))) {
       results.push({ host, skill: skill.name, status: "current", path: dir });
       continue;
     }
@@ -174,15 +176,86 @@ function needHosts(hosts: Host[]) {
   if (hosts.length === 0) throw new OstackError("no_agent", "No coding agent folder (~/.claude, ~/.codex, ~/.cursor, ~/.gemini) was found. Pass --host.");
 }
 
+function incomplete(reason: string): never {
+  throw new OstackError("skills_incomplete", reason);
+}
+
+export function strictSkills(args: Args): boolean {
+  if (typeof args.flags.strict === "string") throw new OstackError("invalid_flag", "--strict takes no value.");
+  return args.flags.strict === true;
+}
+
+async function requiredKits(): Promise<InstalledKit[]> {
+  const client = remote();
+  if (!client.installedKits) incomplete("The wallet cannot list installed kits. Update o11 and try again.");
+  const kits = await client.installedKits();
+  for (const kit of kits) {
+    if (!kitSkills(kit).length) incomplete(`No readable skill in kit ${kit.kit}. Check the kit release.`);
+  }
+  return kits;
+}
+
+/** Check the actual files per agent against the same wallet snapshot that drove installation. */
+function verify(hosts: Host[], granted: string[], kits: InstalledKit[]) {
+  const bundled = shippedSkills().filter((skill) => allowed(skill, granted));
+  const added = kits.flatMap(kitSkills);
+  const expected = new Set(added.map((skill) => skill.skill));
+  for (const target of kitTargets(hosts)) {
+    if (kitSkillFolders(target.root).some((folder) => !expected.has(folder.skill))
+      || shippedSkills().some((skill) => !allowed(skill, granted) && existsSync(join(target.root, skill.name, MARKER))))
+      incomplete(`Run skills install --host ${target.host} --strict to remove obsolete managed skills.`);
+    for (const skill of bundled) {
+      const files = target.adjust(skill.files);
+      if (!matchesSkill(join(target.root, skill.name), files, MARKER, stamp(files)))
+        incomplete(`Reinstall ${skill.name} for ${target.host}. Its files are missing or changed.`);
+    }
+    for (const skill of added) {
+      const files = adjusted(target, skill);
+      const marker = kitSkillMarker(skill, kitSkillStamp({ ...skill, files }));
+      if (!matchesSkill(join(target.root, skill.skill), files, KIT_MARKER, marker))
+        incomplete(`Reinstall ${skill.skill} from ${skill.kit} for ${target.host}. Its files are missing or changed.`);
+    }
+  }
+  return { hosts, bundled: bundled.length, added: added.length };
+}
+
+export async function checkSkills(args: Args, granted?: string[]) {
+  const hosts = hostsFrom(args);
+  needHosts(hosts);
+  if (!granted) incomplete("The wallet did not confirm skill access. Check your connection.");
+  return verify(hosts, granted, await requiredKits());
+}
+
+async function strictInstall(hosts: Host[]) {
+  const [granted, added] = await Promise.all([grantedFeatures(true), requiredKits()]);
+  if (!granted) incomplete("The wallet did not confirm skill access. Check your connection.");
+  for (const host of hosts) {
+    for (const name of [...shippedNames(), ...added.flatMap(kitSkills).map((skill) => skill.skill)]) {
+      const folder = join(hostDir(host), name);
+      if (lstatSafe(folder)?.isSymbolicLink() || [MARKER, KIT_MARKER].some((m) => lstatSafe(join(folder, m))?.isSymbolicLink()))
+        incomplete(`Left the link at ${host}/${name} alone. Resolve the conflict before installing.`);
+    }
+  }
+  const results = hosts.flatMap((host) => installHost(host, false, granted, true));
+  const kits = await syncKits(kitTargets(hosts), shippedNames(), added, true);
+  const issue = [...results, ...kits].find((result) => result.status === "skipped" || result.status === "failed");
+  if (issue) incomplete(`Could not install ${issue.skill} for ${issue.host}. Check the folder and retry.`);
+  const verified = verify(hosts, granted, added);
+  await reportInstall(hosts, results);
+  return { results, kits, verified };
+}
+
 /**
  * `o11 ostack skills install [--host claude|codex|cursor|gemini|auto]` copies the ostack skills and every kit the
  * workspace added; `skills kits` copies the kits only; `skills status`; `skills uninstall`.
  */
 export async function skillsCommand(args: Args): Promise<void> {
   const sub = args.positionals[1] ?? "status";
+  if (sub !== "install" && args.flags.strict !== undefined) throw new OstackError("invalid_flag", "Use --strict with skills install.");
   if (sub === "install") {
     const hosts = hostsFrom(args);
     needHosts(hosts);
+    if (strictSkills(args)) return print({ version: VERSION, ...await strictInstall(hosts) });
     const granted = await grantedFeatures();
     const results = hosts.flatMap((host) => installHost(host, false, granted));
     await reportInstall(hosts, results);

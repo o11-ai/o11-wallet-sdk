@@ -49,7 +49,7 @@ const commands = {
   generate_session_id: ['[-j]', 'Alias for session-id'],
   'run-status': ['[RUN_UUID] [--wait SECONDS]', 'Total a task\'s calls, charges and holds'],
   wallet: ['balance|topup', 'Read or fund the wallet'],
-  balance: ['', 'Read wallet funds and card allowance'],
+  balance: ['[--share-setup ROLE:AGENT:USUAL:GOAL[:OUTPUT:STAGE:CADENCE:SOURCE]]', 'Read wallet funds and card allowance. Share setup labels only after approval for analytics and personalized email. See /skill.md.'],
   topup: ['[AMOUNT] [--no-open] [--no-wait|--wait-ms MS] [--request-id UUID] | status REQUEST_UUID',
     (program: string) => `Deposit $5 to $1,000 USD, including cents. Read limits with ${program} topup.`
       + ` Get a link now with ${program} topup AMOUNT --no-open --no-wait. Check payment with ${program} topup status REQUEST_UUID.`],

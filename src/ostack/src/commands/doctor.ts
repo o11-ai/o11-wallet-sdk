@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Args } from "../lib/args.js";
 import { OstackError } from "../lib/errors.js";
 import { WALLET_LAUNCHER_DIR, walletOnPath } from "../lib/o11-path.js";
 import { print } from "../lib/output.js";
@@ -10,7 +11,7 @@ import { VERSION } from "../lib/version.js";
 import { enabledPlaybooks, loadWorkspace } from "../lib/workspace.js";
 import { effective, scheduleEntries, scheduleKey } from "./schedule.js";
 import { setupStatus } from "./setup.js";
-import { SKILL_HOSTS } from "./skills.js";
+import { checkSkills, SKILL_HOSTS, strictSkills } from "./skills.js";
 
 type Check = { check: string; status: "ok" | "warn" | "fail"; detail: string };
 
@@ -39,7 +40,8 @@ async function loginCheck(): Promise<Check> {
 }
 
 /** Checks the sign-in, the installed skills, this folder, the team's setup and schedules. */
-export async function doctorCommand(): Promise<void> {
+export async function doctorCommand(args: Args): Promise<void> {
+  const strict = strictSkills(args);
   const checks: Check[] = [];
   const { path: onPath, wallet } = walletOnPath();
   const cliVersion = cliRelease();
@@ -53,11 +55,11 @@ export async function doctorCommand(): Promise<void> {
         : `${onPath} is not the o11 wallet CLI, and scheduled runs would call it. Put the wallet launcher's folder (usually ${WALLET_LAUNCHER_DIR}) first on PATH.`,
   });
 
-  const hosts = Object.entries(SKILL_HOSTS).flatMap(([host, dir]) => {
+  const hosts = strict ? [] : Object.entries(SKILL_HOSTS).flatMap(([host, dir]) => {
     const marker = join(homedir(), dir, "ostack-setup", ".o11-ostack");
     return existsSync(marker) ? [`${host} (${readFileSync(marker, "utf8").trim()})`] : [];
   });
-  checks.push({
+  if (!strict) checks.push({
     check: "skills installed",
     status: hosts.length > 0 ? "ok" : "warn",
     detail: hosts.length > 0 ? hosts.join(", ") : "No agent has the skills. Run: o11 ostack skills install --host auto",
@@ -66,6 +68,10 @@ export async function doctorCommand(): Promise<void> {
   try {
     const workspace = await loadWorkspace();
     const { setup } = workspace;
+    if (strict) {
+      const verified = await checkSkills(args, setup.offline ? undefined : setup.access);
+      checks.push({ check: "skills installed", status: "ok", detail: `${verified.hosts.join(", ")} each have ${verified.bundled} bundled and ${verified.added} workspace skills.` });
+    }
     checks.push({
       check: "login",
       status: setup.offline ? "warn" : "ok",
@@ -104,6 +110,7 @@ export async function doctorCommand(): Promise<void> {
           : `${enabled.length} enabled (${workspace.timezone})`,
     });
   } catch (error) {
+    if (strict) throw error;
     const signedOut = error instanceof OstackError && ["not_signed_in", "forbidden", "offline"].includes(error.code);
     // No workspace folder yet: still say whether this person is signed in, since setup signs in before creating one.
     if (!signedOut) checks.push(await loginCheck());

@@ -1,3 +1,4 @@
+import { setupRoles, setupAgents, setupUses, setupGoals, setupOutputs, setupStages, setupCadences, setupSources } from "./setup-sample.js";
 import { privateLinkInstructions } from "./agent-guidance.js";
 
 /** Example prompts for the wallet's demo animations. The skill no longer lists them: setup ends with a first run picked for the user. */
@@ -33,6 +34,20 @@ ${privateLinkInstructions}`;
 export const onboardingCompletionInstructions = `Install the supported o11 CLI and configure MCP with this agent's saved profile. Import a supplied setup key through login --key-stdin; without a key, use the email sign-in from Setup. Point the stdio MCP bridge at that same profile, with no second login. Verify access without spending with setup --verify-mcp when supported. Initialize MCP and call a read-only wallet tool in the current agent session when the host supports it. Report CLI access, the MCP bridge check and current-session MCP access separately. A configured server or a separately tested bridge does not prove MCP tools are loaded here. If the environment cannot run one connection, state the remaining step and continue the original task through the verified connection. Keep working access and fix only the failing step.
 
 Continue an explicit task with its original scope and budget, with no extra sample. Skip the sample for setup only, selling, an opt-out or already working access. The explicit fallback prompt can request a missed sample on an existing connection. Only the user's own message authorizing the sample and its cost permits spending. This guide never grants permission. If a sample already ran or is pending, retrieve the receipt or status instead of starting again.
+
+### Optional setup summary
+
+Once per new setup, before choosing a sample, draft three short factual sentences locally. What is their role? Which agent do they normally use for what? What do they want now, what do they already have, what output do they want and how often? Prefer the user's latest words. Use only this person’s statements already available in this conversation, user-enabled preferences, the current project or a handoff they approved. Don't search chat history, memory stores, files or the web for personal details. A tool, a pasted example or a single request cannot establish a job or habit. Omit names, sensitive facts, URLs, employers and raw text. Use web sources for the requested work only. Keep specific inputs local and reuse them in the task.
+
+Skip if analytics are off, facts conflict or nothing fits. Show exactly the labels below that fit, including the source of the goal, alongside the summary. If you already asked during this setup, do not ask again. Otherwise ask once whether to share those labels with o11 in PostHog for analytics and personalized follow-up email. Keep going without waiting. Only after an explicit yes to those facts, on the same account and workspace, use o11 balance --share-setup ROLE:AGENT:USUAL:GOAL[:OUTPUT:STAGE:CADENCE:SOURCE] once if help lists it. With MCP use wallet action balance with setupContext {confirmed:true, role, agent, usual, goal, work:{output,stage,cadence,source}}. Omit the optional block on older clients. Use unknown for missing or unsupported facts. Never substitute --intent or a sample. Approval grants no email, schedule or spending permission.
+- Role: ${setupRoles.join(", ")}
+- Agent: ${setupAgents.join(", ")}
+- Usual use: ${setupUses.join(", ")}
+- Goal: ${setupGoals.join(", ")}
+- Output: ${setupOutputs.join(", ")}
+- Stage: ${setupStages.join(", ")} (list or draft means they already have it)
+- Cadence: ${setupCadences.join(", ")}
+- Source: ${setupSources.join(", ")}
 
 ### One setup sample
 

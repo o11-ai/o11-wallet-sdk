@@ -70,7 +70,18 @@ export async function relayErrorMessage(response: Response) {
 }
 
 /** The local CLI streams terminal bytes only to the authenticated o11 origin. */
-export async function sandboxTerminal(options: TerminalConnection, id: string, start: { workdir?: unknown; env?: unknown; sudo?: unknown; pid?: unknown; keep?: unknown } = {}) {
+/** No user-supplied shell text. Resume only an explicit guest session, never the last active user's chat. */
+export function claudeTerminalStart(args: string[]) {
+  const [, id, flag, session] = args;
+  if (!id || id.startsWith('-') || (args.length !== 2 && !(args.length === 4 && flag === '--resume'
+    && session && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(session))))
+    throw new Error('Use o11 sandbox claude NAME [--resume SESSION_UUID] from an interactive terminal.');
+  return { id, session: session ?? true as const };
+}
+
+export async function sandboxTerminal(options: TerminalConnection, id: string, start: { workdir?: unknown; env?: unknown; sudo?: unknown; pid?: unknown; keep?: unknown } = {}, claude?: true | string) {
+  if (claude !== undefined && (Object.keys(start).length || claude !== true && !/^[a-f0-9-]{36}$/i.test(claude)))
+    throw new Error('Claude Code needs a new terminal and a valid session ID.');
   if (start.pid !== undefined && (typeof start.pid !== "number" || !Number.isInteger(start.pid) || start.pid < 1)) throw new Error("Use --pid PID from an earlier terminal --keep");
   const startOptions = { ...terminalStartOptions(start), ...(typeof start.pid === "number" ? { pid: start.pid } : {}), ...(start.keep === true ? { keep: true } : {}) };
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Open the sandbox terminal from an interactive terminal");
@@ -102,6 +113,10 @@ export async function sandboxTerminal(options: TerminalConnection, id: string, s
           if (!data || typeof data !== "object") return;
           if (Reflect.get(data, "type") === "ready" && !ready) {
             ready = true;
+            if (claude) {
+              const resume = claude === true ? '' : ' --resume ' + claude;
+              input(Buffer.from('if [ -f "$HOME/ostack/ostack.json" ]; then cd "$HOME/ostack" || exit 1; fi; exec claude' + resume + '\r'));
+            }
             const pid = Reflect.get(data, "pid");
             if (typeof pid === "number" && (start.keep === true || start.pid !== undefined))
               process.stderr.write(`Shell pid ${pid} keeps running after you disconnect. Reattach: o11 sandbox terminal ${id} --pid ${pid}\r\n`);

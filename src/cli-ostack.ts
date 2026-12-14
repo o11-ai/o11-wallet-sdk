@@ -101,7 +101,11 @@ export function walletRemote(profile: string | undefined): PlaybookRemote {
       return origin();
     },
     async setup() {
-      return playbookSetupSchema.parse(await request('GET', '/v1/ostack/setup?tree=1'));
+      const raw = await request('GET', '/v1/ostack/setup?tree=1');
+      const setup = playbookSetupSchema.parse(raw);
+      // The schema defaults an absent field to an empty array. Strict installs must distinguish
+      // an old wallet from an explicit revocation before changing any managed skill files.
+      return Object.hasOwn(Object(raw), 'access') ? setup : { ...setup, access: undefined };
     },
     async saveFile(input) {
       return playbookFileSchema.parse(await request('PUT', '/v1/ostack/files', input));

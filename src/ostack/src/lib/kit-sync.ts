@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { OstackError } from "./errors.js";
 import { kitSkillMarker, kitSkills, kitSkillStamp, type KitSkill, type KitSkillFile } from "./kit-skills.js";
 import { remote, type InstalledKit } from "./remote.js";
+import { matchesSkill } from "./skill-integrity.js";
 
 /**
  * Marks a skill folder written from an added kit: the kit, release and content hash it holds on the first line, then
@@ -99,7 +100,7 @@ async function writeKitSkill(root: string, skill: string, files: KitSkillFile[],
  * an earlier kit (by name) already took are skipped. Folders of kits no longer added are removed. One skill failing
  * never stops the others.
  */
-export async function syncKits(targets: KitTarget[], shipped: ReadonlySet<string>, kits?: InstalledKit[]): Promise<KitResult[]> {
+export async function syncKits(targets: KitTarget[], shipped: ReadonlySet<string>, kits?: InstalledKit[], strict = false): Promise<KitResult[]> {
   const client = remote();
   if (!kits && !client.installedKits) throw new OstackError("unsupported", 'This o11 CLI cannot list kits yet. Run "o11 update".');
   const added = kits ?? await client.installedKits!();
@@ -131,7 +132,7 @@ export async function syncKits(targets: KitTarget[], shipped: ReadonlySet<string
       claimed.set(skill.skill, skill.kit);
       const files = adjusted(target, skill);
       const written = kitSkillMarker(skill, kitSkillStamp({ ...skill, files }));
-      if (marker === written) {
+      if (marker === written && (!strict || matchesSkill(dir, files, KIT_MARKER, written))) {
         results.push({ ...base, status: "current" });
         continue;
       }
@@ -153,7 +154,7 @@ export async function syncKits(targets: KitTarget[], shipped: ReadonlySet<string
 }
 
 /** Text files as this agent reads them (SKILL.md headers verbatim, but for keys only Claude Code reads); binary files as they are. */
-function adjusted(target: KitTarget, skill: KitSkill): KitSkillFile[] {
+export function adjusted(target: KitTarget, skill: KitSkill): KitSkillFile[] {
   const texts = target.adjust(skill.files.flatMap((file) => ("text" in file ? [file] : [])));
   const byPath = new Map(texts.map((file) => [file.path, file]));
   return skill.files.map((file) => ("text" in file ? byPath.get(file.path) ?? file : file));

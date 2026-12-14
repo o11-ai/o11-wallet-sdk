@@ -1,7 +1,7 @@
 import { listingOperationDescriptions, listingOperationSchemas, listingReviewSchema, purchaseReviewSchema, reviewFields } from "./listings.js";
 import { z } from "zod";
 import { INTENT_MAX_LENGTH } from "./cli-version.js";
-import { sampleIntents, sampleSources } from "./setup-sample.js";
+import { sampleIntents, sampleSources, setupRoles, setupAgents, setupUses, setupGoals, setupOutputs, setupStages, setupCadences, setupSources } from "./setup-sample.js";
 import { sandboxRequestSchema } from "./sandboxes.js";
 import { invocationSchema, inputSchema, moneySchema } from "./index.js";
 import { purchaseOperationSchemas, purchaseOperationDescriptions } from "./purchases.js";
@@ -158,7 +158,12 @@ export const publicOperationSchemas = {
     .describe("Omitted or detailed returns the full inspection. Compact, for a tool that lists several providers, returns about a third of it: each option's first sentence and each provider's price, calls, hit rate and median time, without its call history. It applies only to such tools.") }),
   connections: z.strictObject({ provider: z.string().max(100).optional() }),
   get_configuration: z.strictObject({ id: z.string() }),
-  balance: z.strictObject({}),
+  balance: z.strictObject({
+    setupContext: z.strictObject({ confirmed: z.literal(true), role: z.enum(setupRoles), agent: z.enum(setupAgents),
+      usual: z.enum(setupUses), goal: z.enum(setupGoals),
+      work: z.strictObject({ output: z.enum(setupOutputs), stage: z.enum(setupStages),
+        cadence: z.enum(setupCadences), source: z.enum(setupSources) }).optional() }).describe("Only with explicit approval to share these facts for analytics and personalized email.").optional(),
+  }),
   topup_limits: z.strictObject({}),
   topup_status: z.strictObject({ requestId: z.uuid() }),
   topup: z.strictObject({ requestId: z.uuid(), amountCents: z.number().int().min(500).max(100000) }),

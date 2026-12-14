@@ -22,8 +22,9 @@ Your team's playbook files and settings live in your o11 workspace; sign in with
 Owners and admins change the team's; --me changes only yours.
 
 Install and workspace
-  skills install [--host claude|codex|cursor|gemini|auto] | skills status | skills uninstall
+  skills install [--host claude|codex|cursor|gemini|auto] [--strict] | skills status | skills uninstall
                                                copy the ostack skills and your workspace's kits into your coding agents
+                                               --strict checks every file against the signed-in workspace
                                                (ostack skills kept current by o11 update)
   skills kits [--host claude|codex|cursor|gemini|auto]
                                                copy every kit your workspace added into your coding agents' skills
@@ -31,7 +32,9 @@ Install and workspace
   init [--dir <path>] [--playbooks gtm,launch-videos,growth]   create a folder on this computer for schedules and personal files
                                                (default: this folder; ~/ostack when run from your home folder)
   playbooks list | add <id> | remove <id>      which playbooks (families of workflows) this folder runs
-  doctor                                       check sign-in, skills, folder, setup and schedules
+  doctor [--strict] [--host claude|codex|cursor|gemini|auto]
+                                               check sign-in, skills, folder, setup and schedules
+                                               --strict requires live access and verifies each selected host's skills
   sandbox-setup [--agent claude|codex]         the o11 sandbox commands that set ostack up on your o11 sandbox, in order,
                                                so its schedules run while you are away (--agent: the agent that runs them)
 
@@ -126,7 +129,7 @@ async function dispatch(argv: string[]): Promise<void> {
   let command = args.positionals[0];
   if (command === "version" || args.flags.version === true) return printText(VERSION);
   if (!command || command === "help") return printText(HELP);
-  if (command !== "skills") refreshInstalledSkills();
+  if (command !== "skills" && !(command === "doctor" && args.flags.strict)) refreshInstalledSkills();
   if (command === "upgrade") throw new OstackError("removed_command", 'ostack now updates with the o11 CLI. Run "o11 update".');
   let help = HELP;
   let prefix = "";

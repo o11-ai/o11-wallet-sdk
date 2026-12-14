@@ -113,6 +113,11 @@ const commands = `  operation REQUEST_UUID          Check a previous request bef
                                   and which provider o11 picks for a size. No provider has GPUs
   capabilities [--provider P] [--matrix]   What o11 runs on each provider. --matrix compares all three
   agents|agents-status NAME       Whether Claude Code and Codex are installed and signed in
+  kits NAME --agent claude|codex [--probe]    Install and verify kit files, workspace, cron and agent login on E2B.
+    Sign in with sandbox login NAME --login o11,claude or o11,codex first. --probe sends one model request and can use credits.
+    Setup creates a local Git repository in ~/ostack if needed. Schedules stay unchanged.
+  claude NAME [--resume SESSION_UUID]   Start Claude Code in the guest terminal or resume a conversation saved on that VM.
+    For Claude web or mobile, Remote Control needs a separate full Claude sign-in.
   agent exec NAME --agent claude|codex -- ARGS...
   logs NAME --command-id ID       A command's output
   processes NAME                 List running commands
@@ -188,19 +193,21 @@ Use --json for structured output. Provider keys stay on o11; every request goes 
 
 const reference = 'Use o11 sandbox COMMAND --help for options or o11 sandbox --help --all for the full reference.';
 const overview = `o11 sandbox <command> [NAME|ID] [options] [--json]
-New VMs use E2B.
+E2B VMs.
   run -- COMMAND [ARG...]           Run once. Add --push DIR for a project
   run --name NAME --keep -- pwd     Keep the VM for exec NAME
-  create --name NAME --shell-only   Skip guest setup and login
+  create --name NAME --shell-only   Skip guest setup
 
   list                              Find VMs
   info NAME                         State, configuration and expiry
   create --name NAME [--ttl SECONDS]   Start a VM (desktop by default)
-  create --name NAME --repo OWNER/REPO   Clone a public GitHub repo
+  create --name NAME --repo OWNER/REPO
   get-or-create --name NAME [--resume]   Reuse or create a VM
   desktop NAME [--open]             One-use viewer link
-    --url https://site/path --expect "Sign in"   Check the page and control
+    --url https://site/path --expect "Sign in"   Verify page and control
   login NAME --login o11            Verify a scoped child login
+  kits NAME --agent claude|codex    Check kits
+  claude NAME [--resume UUID]       Claude Code
   terminal NAME                     Interactive shell
   ssh NAME                          OpenSSH through o11
   exec NAME "shell command"         Run now. Add --detached for a command ID

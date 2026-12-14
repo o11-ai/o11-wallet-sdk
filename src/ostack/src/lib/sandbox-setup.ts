@@ -59,15 +59,26 @@ export function signInO11Script(origin: string): string {
   return [PATHS, o11LoginScript(origin, "{lock}")].join("\n");
 }
 
+/** Managed VM workspaces need a Git root for Codex exec. Never stage files or edit the user's Git settings. */
+export const sandboxWorkspaceScript = [
+  'w="$HOME/ostack"',
+  '[ ! -L "$w" ] || exit 1',
+  '[ -f "$w/ostack.json" ] || o11 ostack init --dir "$w" >/dev/null || exit 1',
+  'if ! git -C "$w" rev-parse --is-inside-work-tree >/dev/null 2>&1; then',
+  '  [ ! -e "$w/.git" ] && [ ! -L "$w/.git" ] || exit 1',
+  '  git -C "$w" init -q || exit 1',
+  'fi',
+].join("\n");
+
 /** The ostack skills for Claude Code and Codex, the browser profile, the workspace folder and cron. Safe to repeat. */
 export function installOstackScript(): string {
   return ["set -eu", PATHS,
     'mkdir -p "$HOME/.claude" "$HOME/.codex"',
-    "o11 ostack skills install --host auto >/dev/null",
+    "o11 ostack skills install --host auto --strict >/dev/null",
     browserSetupScript(),
-    `[ -f ${SANDBOX_WORKSPACE}/ostack.json ] || o11 ostack init --dir ${SANDBOX_WORKSPACE} >/dev/null`,
+    sandboxWorkspaceScript, 'export OSTACK_WORKSPACE="$HOME/ostack"',
     START_CRON,
-    `cd ${SANDBOX_WORKSPACE} && o11 ostack doctor`].join("\n");
+    `cd ${SANDBOX_WORKSPACE} && o11 ostack doctor --host auto --strict`].join("\n");
 }
 
 /** Installs the saved schedules in the sandbox's cron, with a line that reinstalls them every 15 minutes. */

@@ -1,7 +1,7 @@
 import type { ToolClient } from './client.js';
 import type { ToolConfig } from './config.js';
 import { sandboxRequest, sandboxExitCode } from './cli-sandbox.js';
-import { sandboxTerminal, sandboxBrowserTerminal, sandboxPrivatePreview } from './cli-sandbox-terminal.js';
+import { claudeTerminalStart, sandboxTerminal, sandboxBrowserTerminal, sandboxPrivatePreview } from './cli-sandbox-terminal.js';
 import { prepareArguments, prepareCreated, shellOnlyArguments } from './cli-sandbox-prepare.js';
 import { sandboxCopy } from './cli-sandbox-copy.js';
 import { isSandboxComposite, sandboxComposite } from './cli-sandbox-run.js';
@@ -34,6 +34,20 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
       const output = await client.sandbox(input);
       process.exitCode = sandboxExitCode(output);
       result = output;
+      return done();
+    }
+    if (args[0] === 'claude') {
+      const { id, session } = claudeTerminalStart(args);
+      const token = tokenProvider ? await tokenProvider.getAccessToken() : config.apiKey;
+      if (!token || jsonOutput) throw new Error('Open Claude Code in an interactive terminal with a signed-in o11 CLI, without --json.');
+      process.exitCode = await sandboxTerminal({ baseUrl: config.baseUrl, token, cardId }, id, {}, session);
+      sandboxPrinted = true;
+      return done();
+    }
+    if (args[0] === 'kits') {
+      const kits = await (await import('./sandbox-kits.js')).sandboxKits(client, args, walletOrigin(config.baseUrl));
+      if (!kits.ok) process.exitCode = 1;
+      result = kits;
       return done();
     }
     if (args[0] === 'providers') {

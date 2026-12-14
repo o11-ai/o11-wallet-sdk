@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.1.101
+
+**Added**
+- Share reviewed setup labels with `o11 balance --share-setup`. The optional second group records the requested output, progress, frequency and source.
+
+## 0.1.100
+
+**Added**
+- `o11 sandbox kits NAME --agent claude|codex` installs and checks kit files in a guest. Add `--probe` to test a live model turn.
+- `o11 sandbox claude NAME --resume SESSION_ID` opens an existing guest session in Claude Code.
+
+**Fixed**
+- Set up a Git workspace for scheduled Codex runs and detect missing or incomplete kit installations.
+
 ## 0.1.99
 
 **Fixed**
