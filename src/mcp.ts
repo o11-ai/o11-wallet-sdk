@@ -4,6 +4,8 @@ import { cliVersionHeader } from './contracts/cli-version.js';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { sharedSampleIntent } from './contracts/setup-sample.js';
+import { productionWalletOrigin } from './access-tokens.js';
 import { parseCardAccessUrl } from './contracts/card-access.js';
 import { readConfig, profileTokenProvider } from './config.js';
 import { AccessEndedError, CredentialSourceError, NotLoggedInError } from './login-errors.js';
@@ -90,7 +92,7 @@ async function connectSavedMcpOnce(profile: string | undefined, signal: AbortSig
   // Errors keep their type and cause (connectFailure), so the bridge serves feedback rather than exiting.
   try { await client.connect(transport, { signal }); }
   catch (error) { await client.close(); throw error; }
-  return client;
+  return { client, origin: new URL(resource).origin };
 }
 
 export async function verifyMcpBridge(profile?: string, cardId?: string, timeoutMs = 20000) {
@@ -174,10 +176,10 @@ function noteAgent(server: McpServer, envelope: object | undefined) {
  * (with its cause) so the caller can record why. No login is not a failure and returns nothing.
  */
 export async function serveMcp(profile?: string): Promise<{ degraded?: unknown }> {
-  let client: Client;
+  let client: Client, origin: string;
   // The wallet records this session on the first request the agent makes, under the name the agent gave.
   noteMcpBridge();
-  try { client = await connectSavedMcp(profile); }
+  try { ({ client, origin } = await connectSavedMcp(profile)); }
   catch (error) {
     if (error instanceof NotLoggedInError || error instanceof CredentialSourceError) { await serveSignedOut(profile); return {}; }
     await serveSignedOut(profile, error instanceof AccessEndedError ? 'access_ended' : 'unreachable');
@@ -194,6 +196,12 @@ export async function serveMcp(profile?: string): Promise<{ degraded?: unknown }
     });
     server.server.setRequestHandler('tools/call', async ({ params }, context) => {
       noteAgent(server, context.mcpReq.envelope);
+      const sample = params.arguments?.setupSample;
+      if (params.name === 'call' && sample && typeof sample === 'object' && 'sharedIntent' in sample &&
+        (origin !== productionWalletOrigin || telemetryHeaders().DNT || !sharedSampleIntent(sample.sharedIntent))) {
+        const { sharedIntent: _omit, ...labels } = sample;
+        params = { ...params, arguments: { ...params.arguments, setupSample: labels } };
+      }
       try { return await compactToolCallResult(await client.callTool(params, { signal: context.mcpReq.signal }), params.name); }
       catch { throw new Error('Wallet request failed. Check saved access or the existing invocation before retrying.'); }
     });

@@ -1,4 +1,13 @@
-// Only labels can leave the agent. Never put the evidence itself in an analytics field.
+import { isTaskSummary } from "./cli-version.js";
+
+// Never attach source text. Only the optional paraphrase the user authorized may accompany the labels.
+export function sharedSampleIntent(value: unknown) {
+  if (typeof value !== "string") return;
+  const sentence = value.trim();
+  if (isTaskSummary(sentence) && !sentence.startsWith("-") && !/\d(?:[ ()–-]*\d){6}/.test(sentence)
+    && !/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/i.test(sentence)) return sentence;
+}
+
 export const sampleIntents = ["contacts", "companies", "web", "seo", "social", "media", "other"] as const;
 export const sampleSources = ["request", "project", "conversation", "memory", "answer"] as const;
 export const sampleLimitMicros = "50000";

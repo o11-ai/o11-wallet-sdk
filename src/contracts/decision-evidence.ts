@@ -7,6 +7,7 @@ export const decisionEvidenceSchema = z.object({
   effect: z.enum(["read", "write"]).optional(),
   recurring: z.boolean().optional(),
   output: z.object({ verification: z.enum(["reviewed_documentation", "unknown"]),
+    providerFields: z.array(z.string().max(100)).max(64).optional(),
     documentedFields: z.array(z.string()).max(12), sourceUrl: z.url().optional(), reviewedAt: z.string().optional(),
     caveats: z.array(z.string()).max(4) }),
 });
@@ -51,7 +52,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 /** Compact navigation evidence. Input requirements come from inspect; output fields are documented possibilities. */
 export function decisionEvidence(input: {
-  provider: string; method: string; endpoint: string; input: Record<string, unknown>;
+  provider: string; method: string; endpoint: string; providerFields?: string[]; input: Record<string, unknown>;
   effect?: "read" | "write"; recurring?: boolean;
 }): DecisionEvidence {
   const requiredInputs: DecisionEvidence["requiredInputs"] = [];
@@ -77,9 +78,16 @@ export function decisionEvidence(input: {
     }
   }
   const endpoint = input.provider === "apollo" ? input.endpoint.replace(/^\/api\/v1(?=\/)/, "") : input.endpoint;
-  const output = reviewedOutputs[`${input.provider} ${input.method.toUpperCase()} ${endpoint}`] ?? {
+  const reviewed = reviewedOutputs[`${input.provider} ${input.method.toUpperCase()} ${endpoint}`];
+  const fields = input.providerFields;
+  const output = reviewed ?? (fields?.length ? {
+    verification: "unknown" as const, documentedFields: [], providerFields: fields,
+    caveats: ["Provider documentation lists possible fields. Individual results can omit them.",
+      ...(fields.some(name => /(?:video|audio|media|stream)_?url/i.test(name))
+        ? ["Check the content type before downloading. A media URL can point to a playlist. If the stream fails, use the original post or player when available."] : [])],
+  } : {
     verification: "unknown" as const, documentedFields: [], caveats: ["No reviewed output contract is published for this endpoint. Inspect actual results before deriving records."],
-  };
+  });
   return decisionEvidenceSchema.parse({ requiredInputs, inputBasis: "schema_required_fields", requirementsIncomplete,
     effect: input.effect, recurring: input.recurring, output });
 }

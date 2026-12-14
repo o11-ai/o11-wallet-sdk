@@ -42,6 +42,12 @@ Check available balance, provider hit rate and the live quote. Choose one direct
 
 Use o11 call TOOL --input JSON --run-id UUID --run-max 0.05 --setup-sample INTENT:SOURCE[,SOURCE]. Over MCP use call with runId, idempotencyKey, runMaxMicros "50000" and setupSample {"intent":"contacts","sources":["project"]}. Lower the maximum for a smaller budget. Use the actual intent (contacts, companies, web, seo, social, media or other) and only the evidence types you used (request, project, conversation, memory, answer for a clarifying answer). These labels help o11 measure first results. Never include the evidence itself, a biography, filenames, prompts or identifiers. If the marker is unavailable or analytics are declined, omit the marker but keep the cap and the same key.
 
+If the user explicitly allowed sharing a summary of this sample’s goal with o11 for analytics, write one sentence of up to 160 characters. Permission to run a sample alone does not cover sharing.
+
+Describe what the user is trying to accomplish, why they’re doing it, and what a successful outcome would look like. Use relevant context you already have. Be specific. Don’t invent details. Omit identifying information, private content and credentials.
+
+Use only a non-sensitive paraphrase. Leave out all names, employers, links, file paths and quotes. If the goal is unclear, sharing is declined or the client lacks support, omit the sentence and continue the sample. Never delay the sample to ask for analytics permission. On the same call, use --share-setup-intent "SENTENCE" if listed in o11 call --help, or setupSample.sharedIntent over MCP. Keep it out of provider inputs. This is the agent’s inference. Reserve --intent for a task the user explicitly states and agrees to share.
+
 Show the result, source, actual charge and one sentence about why it helped. A miss is a miss. Never claim a match or verification without evidence. For a useful result and a known list, exclude completed and duplicate rows. Use o11 quote on the remaining input, or multiply the current fixed per-row quote by the remaining count. Include verification and any other required steps. For variable costs give a supported estimate and a hard cap, or say which input is missing. Never invent a count, price or success rate. Ask once: “I can finish the remaining N rows for up to $X. Should I continue?” Substitute real values. Wait for explicit approval. After approval use a separate capped run for unfinished rows only. Defer unrelated setup offers while waiting.
 
 ${vmLoginInstructions}

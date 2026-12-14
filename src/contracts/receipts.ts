@@ -131,6 +131,7 @@ export const compactDiscoverySchema = z.object({
     inputHints: discoveryInputHintsSchema.optional(), inspectForInputs: z.literal(true).optional(),
     // Older SDKs strip unknown row fields but reject new variants inside inputHints.
     fixedInputs: z.record(z.string(), z.number()).optional(),
+    outputFields: z.array(z.string().max(100)).max(6).optional(),
     requiredInputs: z.array(z.string()).max(6).optional(), write: z.boolean().optional(), recurring: z.boolean().optional(),
   })),
   cursor: z.string().optional(),

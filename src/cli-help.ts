@@ -149,7 +149,8 @@ const details: Partial<Record<keyof typeof commands, string>> = {
     --step blitzapi.people.email.find --input '{"person_linkedin_url":"https://www.linkedin.com/in/janedoe"}' --hit '{"path":"email","contains":"@"}'`,
   call: `  --setup-sample INTENT:SOURCE[,SOURCE]  One approved read-only setup sample with --run-id, capped at $0.05.
     Intent is contacts, companies, web, seo, social, media or other. Sources are request, project, conversation, memory or answer.
-    Use labels only. Never pass private context.
+  --share-setup-intent "SENTENCE"  With --setup-sample only and explicit permission to share the goal for analytics.
+    Up to 160 characters. Omit names, links, private details and prompts. Skip this flag when unsure.
   Group a task's calls: export O11_RUN_ID=$(o11 session-id), then o11 run-status totals them.
   Wait for required checks before starting dependent calls. Run only independent calls in parallel.
   Cite each claim from the returned evidence. Keep exact URLs, dates and units. Flag missing details.

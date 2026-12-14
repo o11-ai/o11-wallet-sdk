@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.98
+
+**Added**
+- With permission, add a short description of the goal to a setup sample using `--share-setup-intent`.
+- Discovery shows output fields that match your query. Compact inspect shows the available field list and its source when known.
+
 ## 0.1.97
 
 **Fixed**

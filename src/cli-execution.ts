@@ -10,7 +10,9 @@ import { resultReadFields, resultPage, type ResultRead } from './contracts/resul
 import { receiptHit, type HitRule } from './contracts/call-first.js';
 import { dollarsToMicros } from './cli-batch.js';
 import { hitRuleArgument, hitValue, noHitExitCode, usd } from './cli-hit.js';
-import { sampleLabels, sampleLimitMicros } from './contracts/setup-sample.js';
+import { productionWalletOrigin } from './access-tokens.js';
+import { telemetryHeaders } from './cli-telemetry-context.js';
+import { sampleLabels, sampleLimitMicros, sharedSampleIntent } from './contracts/setup-sample.js';
 export { cliRecoveryCommand };
 
 export type ExecutionCommand = 'call' | 'status' | 'wait';
@@ -30,7 +32,7 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   }
   let timeoutMs: number | undefined, output: string | undefined, receipt: string | undefined, detailed = false, noWait = false, overwrite = false;
   let hit: HitRule | undefined, runMaxMicros: string | undefined;
-  let setupSample: ReturnType<typeof sampleLabels>;
+  let setupSample: ReturnType<typeof sampleLabels>, sharedIntent: string | undefined;
   const read: ResultRead = {};
   const extraPaths: string[] = [], extraFinds: string[] = [];
   for (let index = requestArguments.length; index < values.length; index++) {
@@ -82,6 +84,10 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
     } else if (flag === '--overwrite') {
       if (overwrite) throw new Error('Supply --overwrite once');
       overwrite = true;
+    } else if (command === 'call' && flag === '--share-setup-intent') {
+      if (sharedIntent) throw new Error('Supply --share-setup-intent once');
+      sharedIntent = sharedSampleIntent(values[++index]);
+      if (!sharedIntent) throw new Error('Omit --share-setup-intent or supply a short, non-sensitive sentence without names or links.');
     } else if (command === 'call' && flag === '--setup-sample') {
       if (setupSample) throw new Error('Supply --setup-sample once');
       const [intent, sources, extra] = (values[++index] ?? '').split(':');
@@ -121,11 +127,12 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   if (receipt !== undefined && output !== undefined && resolve(receipt) === resolve(output)) throw new Error('Use different files for --receipt and -o');
   // A call waits for its result by default, like a plain HTTP request; --no-wait prints the queued receipt.
   const defaultWait = command === 'wait' || command === 'call' && !noWait ? defaultCallWaitMs : undefined;
+  if (sharedIntent && !setupSample) throw new Error('--share-setup-intent requires --setup-sample');
   if (setupSample) {
     runMaxMicros ??= sampleLimitMicros;
     if (BigInt(runMaxMicros) > BigInt(sampleLimitMicros)) throw new Error('A setup sample costs at most $0.05');
   }
-  return { requestArguments, ...(setupSample ? { setupSample } : {}), timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths, extraFinds };
+  return { requestArguments, ...(setupSample ? { setupSample, sharedIntent } : {}), timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths, extraFinds };
 }
 
 function unsuccessful(receipt: InvocationReceipt) {
@@ -218,7 +225,9 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
     process.stderr.write(`o11: --run-max caps run ${client.runId}, which only this call uses. Pass --run-id ${client.runId} (or export O11_RUN_ID) on later calls to share the maximum.\n`);
   if (options.setupSample && context.runIdSupplied === false) throw new Error('Use one explicit --run-id for the setup sample and any recovery');
   const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? (options.setupSample ? client.runId : crypto.randomUUID()),
-    ...(options.setupSample ? { setupSample: options.setupSample } : {}),
+    ...(options.setupSample ? { setupSample: { ...options.setupSample,
+      ...(options.sharedIntent && client.origin === productionWalletOrigin && !telemetryHeaders().DNT ? { sharedIntent: options.sharedIntent } : {}),
+    } } : {}),
     ...(options.hit === undefined ? {} : { hit: options.hit }),
     ...(options.runMaxMicros ? { runMaxMicros: options.runMaxMicros, runId: client.runId } : {}) };
   const reservation = options.output ? await reserveOutputFile(options.output, options.overwrite) : undefined;

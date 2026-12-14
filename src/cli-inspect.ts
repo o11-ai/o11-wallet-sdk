@@ -194,6 +194,7 @@ export function compactInspection(tool: ToolDefinition, selection: Selection) {
   const bodyType = tool.bodyType ?? tool.input.bodyType;
   const write = (tool.effect ?? tool.decisionEvidence?.effect) === 'write';
   const fields = inputFields(tool);
+  const output = tool.decisionEvidence?.output;
   const notes = [...(tool.notes ?? []).slice(0, 3).map(note => shortNote(note)),
     ...(write ? ['callExample includes --allow-write because this endpoint is classed as a write; call refuses it without that flag.'] : []),
     ...(tool.requiresCustomerCredentials ? [`Runs on your own ${tool.credentialProvider ?? tool.provider} account: o11 accounts connect ${tool.credentialProvider ?? tool.provider} --wait returns its ACCOUNT_ID (connectionId).`] : [])];
@@ -222,6 +223,7 @@ export function compactInspection(tool: ToolDefinition, selection: Selection) {
     },
     ...(Object.keys(input).length ? { input } : {}),
     ...(fields.length ? { fields } : {}),
+    ...(output && (output.documentedFields.length || output.providerFields?.length) ? { output } : {}),
     // Notes say what a free endpoint leaves out and which paid follow-up returns it.
     ...(notes.length ? { notes } : {}),
     ...(bodyType && bodyType !== 'json' ? { bodyType } : {}),
