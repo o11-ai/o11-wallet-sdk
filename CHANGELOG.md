@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.1.99
+
+**Fixed**
+- `o11 call --help` shows how to group calls with `O11_RUN_ID` before the setup sample instructions.
+
 ## 0.1.98
 
 **Added**

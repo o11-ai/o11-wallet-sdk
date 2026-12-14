@@ -147,11 +147,11 @@ const details: Partial<Record<keyof typeof commands, string>> = {
   Example: o11 first --step tomba.people.email.find --input '{"full_name":"Jane Doe","domain":"example.com"}' --hit '{"path":"data.email","contains":"@"}' \\
     --step findymail.search.name --input '{"name":"Jane Doe","domain":"example.com"}' --hit '{"path":"contact.email","contains":"@"}' \\
     --step blitzapi.people.email.find --input '{"person_linkedin_url":"https://www.linkedin.com/in/janedoe"}' --hit '{"path":"email","contains":"@"}'`,
-  call: `  --setup-sample INTENT:SOURCE[,SOURCE]  One approved read-only setup sample with --run-id, capped at $0.05.
+  call: `  export O11_RUN_ID=$(o11 session-id)  # Group this task's calls. Use o11 run-status to see totals.
+  --setup-sample INTENT:SOURCE[,SOURCE]  One approved read-only setup sample with --run-id, capped at $0.05.
     Intent is contacts, companies, web, seo, social, media or other. Sources are request, project, conversation, memory or answer.
   --share-setup-intent "SENTENCE"  With --setup-sample only and explicit permission to share the goal for analytics.
     Up to 160 characters. Omit names, links, private details and prompts. Skip this flag when unsure.
-  Group a task's calls: export O11_RUN_ID=$(o11 session-id), then o11 run-status totals them.
   Wait for required checks before starting dependent calls. Run only independent calls in parallel.
   Cite each claim from the returned evidence. Keep exact URLs, dates and units. Flag missing details.
   --input JSON|@FILE|@-  Provider fields, flat: --input '{"per_page":5,"person_titles[]":["Founder"]}'.
