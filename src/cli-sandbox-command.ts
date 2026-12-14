@@ -205,7 +205,9 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
       if (failed.length) throw new Error(failed.map(agent => `${agent.agent}: ${agent.error}`).join('; '));
     }
     let output: Awaited<ReturnType<typeof executeSandboxCommand>>;
-    try { output = await executeSandboxCommand(client, input); }
+    const creation = input.action === 'create' && input.params.template === 'desktop' && login.o11 && !input.requestId
+      ? (await import('./sandbox-recovery.js')).desktopRecovery(client) : undefined;
+    try { output = await executeSandboxCommand(creation ?? client, input); }
     catch (error) {
       // The wallet refused for want of a login (get-or-create, or a login that ended since the check): start it, then try once more.
       const { signInFirstPrefix } = await import('./sandbox-sign-in-first.js');
@@ -227,7 +229,7 @@ export async function runSandboxCommand({ client, config, cardId, tokenProvider,
       const id = output.sandbox.id;
       const agents = copied?.length || keyed ? await signInNamed(id) : [], o11 = await o11SignIn(id);
       const installed = o11 ? [...agents, o11] : agents;
-      result = { ...output, ...(prepared ? { prepared } : {}), login: { installed, ...(agentsStatus !== undefined ? { agents: agentsStatus } : {}) } };
+      result = { ...output, ...(creation?.retries ? { createRetries: creation.retries } : {}), ...(prepared ? { prepared } : {}), login: { installed, ...(agentsStatus !== undefined ? { agents: agentsStatus } : {}) } };
       if (installed.some(agent => 'error' in agent && agent.error)) process.exitCode = 1;
     } else if (creates && input.params.allowInternetAccess !== false && login.login === undefined && !login.o11 && !keyed && output.sandbox && !['failed', 'attention'].includes(output.status ?? '')
       && !repeat && (input.action === 'create' || Reflect.get(Object(output.data), 'created') === true)) {

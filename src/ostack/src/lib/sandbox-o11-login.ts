@@ -17,7 +17,7 @@ const shellLiteral = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 export function o11InstallScript(origin: string) {
   const base = `${origin}/downloads`;
   const versionOf = 'python3 -I -c \'import json,sys;print(json.load(sys.stdin).get("version",""))\'';
-  const fetch = (url: string, to: string) => `command curl -fsSL --proto '=https' --connect-timeout 15 --max-time 60 ${shellLiteral(url)} -o "${to}"`;
+  const fetch = (url: string, to: string) => `command curl -fsSL --retry 2 --retry-max-time 30 --proto '=https' --connect-timeout 15 --max-time 60 ${shellLiteral(url)} -o "${to}"`;
   return ['set -eu', 'umask 077',
     'o="$HOME/.local/share/o11-wallet/bin/o11"',
     '[ -x "$o" ] || o="$(command -v o11 2>/dev/null || true)"',
@@ -68,6 +68,6 @@ export function o11LoginScript(origin: string, lock = '') {
     'chmod 600 -- "$f"',
     `"$o" login --server ${shellLiteral(origin)} --key-stdin < "$f" >/dev/null`,
     // Confirm the saved child credential works from a fresh CLI process, with no parent secret or card data in output.
-    '"$o" cards --json >/dev/null 2>&1 || { echo "Could not verify the child card from this sandbox" >&2; exit 1; }',
+    'for n in 1 2 3; do "$o" cards --json >/dev/null 2>&1 && break; [ "$n" != 3 ] || { echo "Could not verify the child card from this sandbox" >&2; exit 1; }; sleep "$n"; done',
     '"$o" setup >/dev/null 2>&1 || true', 'printf signed-in'].join('\n');
 }

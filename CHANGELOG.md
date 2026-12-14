@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.1.97
+
+**Fixed**
+- Verified E2B desktop links recover from lost responses, slow pages and focus changes. The CLI reports the recovery steps and withholds links when verification fails.
+
 ## 0.1.96
 
 **Added**

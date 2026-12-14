@@ -1,5 +1,6 @@
 import type { SandboxInput, SandboxResult } from './contracts/sandboxes.js';
 import { O11_KEY_FILE, o11InstallScript, o11KeyLockScript, o11KeyReleaseScript, o11LoginScript } from './ostack/src/index.js';
+import { desktopRecovery } from './sandbox-recovery.js';
 import { executeSandboxCommand, sandboxCommandOutput } from './sandbox-execution.js';
 
 /**
@@ -32,9 +33,10 @@ export async function sandboxO11LoginWorks(client: SandboxClient, id: string, or
 }
 
 export async function signInSandboxToO11(client: SandboxClient, id: string, origin: string) {
-  const installed = await run(client, id, o11InstallScript(origin));
+  const recovery = desktopRecovery(client);
+  const installed = await run(recovery, id, o11InstallScript(origin));
   if (installed.exitCode !== 0) throw new Error(`Could not install o11 in the sandbox (exit ${installed.exitCode ?? 'unknown'}): ${installed.stderr.trim().slice(0, 300)}`);
-  const prepared = await run(client, id, o11KeyLockScript);
+  const prepared = await run(recovery, id, o11KeyLockScript);
   const [home = '', lock = ''] = prepared.stdout.split('\n').map(line => line.trim());
   if (prepared.exitCode === 75) throw new Error('Another o11 sign-in is running in this sandbox. Try again in a few minutes.');
   if (prepared.exitCode !== 0 || !home.startsWith('/') || !/^\/[A-Za-z0-9._/-]+$/.test(home) || lock && !lockPattern.test(lock)) throw new Error('Could not prepare the sandbox for o11 sign-in');
@@ -43,9 +45,9 @@ export async function signInSandboxToO11(client: SandboxClient, id: string, orig
     // o11 writes the key into this file itself and never returns it.
     const issued = await client.sandbox({ action: 'o11-key', id, params: { path: `${home}/${O11_KEY_FILE}` } });
     const keyId = issued.data && typeof issued.data === 'object' && !Array.isArray(issued.data) ? Reflect.get(issued.data, 'keyId') : undefined;
-    signedIn = await run(client, id, o11LoginScript(origin, lock));
+    signedIn = await run(recovery, id, o11LoginScript(origin, lock));
     if (signedIn.exitCode !== 0 || signedIn.stdout.trim() !== 'signed-in') throw new Error('o11 sign-in failed in the sandbox or the child could not verify its card. Check access before retrying.');
-    return { agent: 'o11' as const, verified: true, keyId: typeof keyId === 'string' ? keyId : undefined, version: installed.stdout.trim().split('\n').at(-1), refreshes: true };
+    return { agent: 'o11' as const, verified: true, transportRetries: recovery.retries, keyId: typeof keyId === 'string' ? keyId : undefined, version: installed.stdout.trim().split('\n').at(-1), refreshes: true };
   } finally {
     if (signedIn?.exitCode !== 0) await run(client, id, `rm -f -- "$HOME/${O11_KEY_FILE}"; ${o11KeyReleaseScript(lock)}`).catch(() => undefined);
   }

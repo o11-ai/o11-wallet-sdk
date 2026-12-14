@@ -20,6 +20,12 @@ export function screenTarget(url: unknown, expect: unknown) {
 const check = String.raw`(label => {
   const normalize = s => (s || '').trim().replace(/\s+/g,' ').toLowerCase();
   if (document.readyState === 'loading' || document.hidden || !document.hasFocus()) return false;
+  if (/just a moment|verify (that )?you are human|access denied|too many requests/i.test(document.title)) return 'challenge';
+  for (const frame of document.querySelectorAll('iframe[src*="challenges.cloudflare.com"],iframe[src*="captcha"],#challenge-running')) {
+    const r = frame.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth &&
+        frame.checkVisibility({opacityProperty:true,visibilityProperty:true})) return 'challenge';
+  }
   for (const el of document.querySelectorAll('button, a[href], input:not([type=hidden]), textarea, select, [role=button], [role=link]')) {
     if (el.matches(':disabled') || el.closest('[inert],[aria-disabled=true]') ||
         !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) continue;
@@ -74,29 +80,71 @@ def call(method,params={},session=None):
         if reply.get('id')==seq: return reply['result']
 def timeout(*args): raise TimeoutError()
 signal.signal(signal.SIGALRM,timeout)
-signal.alarm(28)
+signal.alarm(42)
 ok=False
+reason='browser'
 try:
-    target=next(t for t in call('Target.getTargets')['targetInfos'] if t['type']=='page')['targetId']
+    for _ in range(30):
+        target=next((t['targetId'] for t in call('Target.getTargets')['targetInfos'] if t['type']=='page'),None)
+        if target: break
+        time.sleep(.1)
+    if not target: raise TimeoutError()
     session=call('Target.attachToTarget',dict(targetId=target,flatten=True))['sessionId']
     def tab(method,**params):return call(method,params,session)
     tab('Page.bringToFront')
-    if 'errorText' in tab('Page.navigate',url=url): raise ValueError()
-    stable=0
-    for _ in range(32):
+    navigations=focusRepairs=stable=0
+    transient={'net::ERR_CONNECTION_RESET','net::ERR_CONNECTION_CLOSED','net::ERR_TIMED_OUT',
+        'net::ERR_CONNECTION_TIMED_OUT','net::ERR_NAME_NOT_RESOLVED','net::ERR_NETWORK_CHANGED'}
+    while True:
+        navigation=tab('Page.navigate',url=url)
+        error=navigation.get('errorText')
+        if not error: break
+        if error not in transient or navigations>=2:
+            print('screen-failed address')
+            sys.exit(3)
+        navigations+=1
+        time.sleep(navigations)
+    # A freshly started window manager or kiosk can move focus after Chrome opens.
+    # Only bring our own verified PID back. Never click, type or navigate a challenge.
+    reason='loading'
+    challenged=False
+    for tick in range(52):
         time.sleep(.5)
         try:
             frame=tab('Page.getFrameTree')['frameTree']['frame']
-            if frame.get('unreachableUrl') or frame['url']!=url: stable=0;continue
+            if frame.get('unreachableUrl') or frame['url']!=url:
+                reason='address'
+                stable=0
+                continue
+            reason='focus'
+            def xdo(*args):
+                return subprocess.run(['xdotool',*args],capture_output=True,timeout=2).stdout.strip()
+            if xdo('getactivewindow','getwindowpid')!=str(pid).encode():
+                stable=0
+                if tick in (1,5,12,25,40):
+                    tab('Page.bringToFront')
+                    for window in xdo('search','--onlyvisible','--pid',str(pid)).splitlines():
+                        if window.isdigit() and xdo('getwindowpid',window)==str(pid).encode():
+                            xdo('windowactivate',window)
+                            break
+                    focusRepairs+=1
+                continue
+            reason='control'
             world=tab('Page.createIsolatedWorld',frameId=frame['id'],worldName='o11-screen')
             result=tab('Runtime.evaluate',expression=check+'('+json.dumps(label)+')',contextId=world['executionContextId'])
+            if result['result'].get('value')=='challenge':
+                challenged=True
+                stable=0
+                continue
             active=subprocess.check_output(['xdotool','getactivewindow','getwindowpid'],stderr=subprocess.DEVNULL,timeout=2)
             if int(active)==pid and result['result'].get('value') is True:
                 stable+=1
                 if stable>=2: ok=True;break
             else: stable=0
         except (KeyError,ValueError,subprocess.SubprocessError): stable=0
-except Exception: pass
+    if challenged: reason='challenge'
+except TimeoutError: reason='timeout'
+except Exception: reason='browser'
 finally:
     signal.alarm(0)
     if not ok:
@@ -104,7 +152,9 @@ finally:
         except ProcessLookupError: pass
         os.waitpid(pid,0)
         shutil.rmtree(profile,ignore_errors=True)
-if not ok: sys.exit(3)
+if not ok:
+    print('screen-failed',reason)
+    sys.exit(3)
 if not os.fork():
     os.setsid()
     null=os.open(os.devnull,os.O_RDWR)
@@ -112,7 +162,7 @@ if not os.fork():
     while os.read(recv,65536): pass
     shutil.rmtree(profile,ignore_errors=True)
     os._exit(0)
-print('screen-ready')
+print('screen-ready',focusRepairs,navigations,int(tick>=32))
 `;
 
 export async function verifyScreen(client: Client, result: SandboxResult, target: NonNullable<ReturnType<typeof screenTarget>>) {
@@ -120,7 +170,26 @@ export async function verifyScreen(client: Client, result: SandboxResult, target
   if (!machine || machine.provider !== 'e2b') throw new Error('Screen checks need an E2B desktop. No viewer link was shared.');
   const input = Buffer.from(JSON.stringify([target.page, target.label, check])).toString('base64');
   const command = "python3 -I - " + input + " <<'O11_SCREEN'\n" + launch + "\nO11_SCREEN";
-  const proof = await executeSandboxCommand(client, { action: 'exec', id: machine.id, params: { command } }, { timeoutMs: 40_000 });
-  if (Reflect.get(Object(proof.data), 'exitCode') !== 0 || sandboxCommandOutput(proof).stdout.trim() !== 'screen-ready')
-    throw new Error('Could not verify the requested page and visible control. Check the address, redirects and label before retrying. No viewer link was shared.');
+  // Only a completed guest check with its own failure marker confirms the new Chrome
+  // window was closed. Never relaunch on ambiguous execution, redirects or a challenge.
+  let previous: string | undefined;
+  for (;;) {
+    const proof = await executeSandboxCommand(client, { action: 'exec', id: machine.id, params: { command } }, { timeoutMs: 55_000 });
+    const marker = sandboxCommandOutput(proof).stdout.trim();
+    const code = Reflect.get(Object(proof.data), 'exitCode');
+    const ready = /^screen-ready(?: ([0-5]) ([0-2]) ([01]))?$/.exec(marker);
+    const confirmed = ['succeeded','completed'].includes(proof.status ?? '');
+    if (confirmed && code === 0 && ready) return {
+      focusRepairs: Number(ready[1] ?? 0), navigationRetries: Number(ready[2] ?? 0),
+      extendedWait: ready[3] === '1', ...(previous ? { relaunchedAfter: previous } : {}),
+    };
+    const reason = /^screen-failed (address|challenge|control|loading|focus|timeout|browser)$/.exec(marker)?.[1] ?? 'unconfirmed';
+    const expiry = Date.parse(String(Reflect.get(Object(result.data), 'expiresAt')));
+    if (confirmed && code === 3 && !previous && ['control','loading','browser','focus'].includes(reason) && expiry > Date.now() + 65_000) {
+      previous = reason;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      continue;
+    }
+    throw new Error(`Could not verify the requested page and visible control (${reason}). Check the address, redirects and label before retrying. No viewer link was shared.`);
+  }
 }
