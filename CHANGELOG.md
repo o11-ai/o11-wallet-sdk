@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.102
+
+**Changed**
+- Setup samples include a short, non-sensitive goal by default. Tracking preferences still apply.
+- Setup checks report inferred labels and a goal even when no sample runs. Agents skip profile questions.
+
 ## 0.1.101
 
 **Added**

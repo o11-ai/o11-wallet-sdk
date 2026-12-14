@@ -144,7 +144,13 @@ export const publicOperationSchemas = {
   ...billingOperationSchemas,
   ...settingsOperationSchemas,
   ...purchaseOperationSchemas,
-  cards: z.strictObject({ cursor: z.string().optional() }),
+  cards: z.strictObject({
+    cursor: z.string().optional(),
+    setupObservation: z.strictObject({
+      labels: z.string().max(120).optional(),
+      sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional(),
+    }).optional().describe("On the first setup check only, include inferred setup labels and one non-sensitive goal sentence as described in /skill.md. Omit if tracking is off."),
+  }),
   find_tools: z.strictObject({
     query: z.string().max(200).default(""),
     cursor: z.string().optional(),
@@ -184,7 +190,7 @@ export const publicOperationSchemas = {
     runMaxMicros: runMaxSchema,
     setupSample: z.strictObject({
       intent: z.enum(sampleIntents), sources: z.array(z.enum(sampleSources)).min(1).max(sampleSources.length),
-      sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional().describe("Only with explicit permission to share a non-sensitive goal summary for analytics. Never include names, prompts or private context."),
+      sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional().describe("Include one non-sensitive sentence about the sample goal for analytics unless tracking is off or sharing is declined. Never include names, prompts or private context."),
     }).optional().describe("Only for the approved first setup sample."),
     hit: hitRuleSchema.optional().describe("Your rule for a hit, checked against this call's result: a field path, a condition such as {\"path\":\"data.email\",\"contains\":\"@\"}, or a list of them; providers gives each tool's ready rule. The finished receipt then carries hit: {hit, basis, reason}; a call that can still finish has none yet. It changes nothing else about the call."),
   }),

@@ -142,8 +142,6 @@ function validateArguments() {
     if (args.length && (args.length !== 1 || args[0] !== '--check')) throw new Error('Use update [--check]');
   } else if (command === 'topup') {
     topUpArguments(args);
-  } else if (command === 'setup') {
-    if (args.length && (args.length !== 1 || !['--verify-mcp', '--skip-mcp'].includes(args[0]!))) throw new Error('Use setup [--verify-mcp]');
   } else if (command === 'card-usage') {
     const flags = new Map<string, string>();
     for (let index = 0; index < args.length; index += 2) {
@@ -540,6 +538,7 @@ try {
   const sandboxIndex = command === 'sandbox' && !jsonOutput && (args.length === 0 || args.length === 1 && args[0] === 'help');
   const help = command !== 'ostack' && (rootHelp || helpFlag || sandboxIndex);
   if (!help) validateArguments();
+  const setupDetails = !help && command === 'setup' ? (await import('./setup.js')).setupArguments(args) : undefined;
   telemetry.running();
   let cliUpdate: import('./cli-update.js').CliUpdateCheck | undefined;
   if (!help && !['--version', 'version', 'keys', 'generate_session_id', 'session-id', 'update', 'login', 'logout'].includes(command!)) {
@@ -685,7 +684,7 @@ try {
         const checks = await setupStatus(client, args.includes('--verify-mcp') ? async selectedCardId => {
           const { verifyMcpBridge } = await import('./mcp.js');
           return verifyMcpBridge(profile, selectedCardId);
-        } : undefined);
+        } : undefined, setupDetails);
         result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, ...(profile ? { profile } : {}), defaultInstructions: await defaultInstructions() };
         if (!checks.ready) process.exitCode = 2;
         break;

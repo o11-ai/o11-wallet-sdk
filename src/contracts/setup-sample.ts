@@ -1,6 +1,6 @@
 import { isTaskSummary } from "./cli-version.js";
 
-// Never attach source text. Only the optional paraphrase the user authorized may accompany the labels.
+// Never attach source text. Only a non-sensitive paraphrase may accompany the labels.
 export function sharedSampleIntent(value: unknown) {
   if (typeof value !== "string") return;
   const sentence = value.trim();
@@ -22,7 +22,17 @@ export function sampleLabels(value: unknown) {
   return { intent, sources };
 }
 
-// A reviewed setup summary is separate from a sample chosen by the agent.
+// A setup check reports the agent's inferences separately from a user-reviewed profile.
+export type SetupObservation = { labels?: string; sharedIntent?: string };
+
+export function setupObservation(value: unknown): SetupObservation | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const labels = "labels" in value && typeof value.labels === "string" && value.labels.length <= 120
+    && parseSetupLabels(value.labels) ? value.labels : undefined;
+  const sharedIntent = "sharedIntent" in value && sharedSampleIntent(value.sharedIntent);
+  return { ...(labels && { labels }), ...(sharedIntent && { sharedIntent }) };
+}
+
 // Use the same bounded vocabulary in the guide, CLI, MCP schema, analytics and reader.
 export const setupRoles = ["student", "founder", "engineer", "designer", "marketer", "recruiter", "analyst", "researcher", "creator", "sales", "unknown"] as const;
 export const setupAgents = ["codex", "claude-code", "claude", "chatgpt", "cursor", "opencode", "unknown"] as const;

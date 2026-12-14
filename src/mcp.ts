@@ -4,7 +4,7 @@ import { cliVersionHeader } from './contracts/cli-version.js';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { sharedSampleIntent } from './contracts/setup-sample.js';
+import { sharedSampleIntent, setupObservation } from './contracts/setup-sample.js';
 import { productionWalletOrigin } from './access-tokens.js';
 import { parseCardAccessUrl } from './contracts/card-access.js';
 import { readConfig, profileTokenProvider } from './config.js';
@@ -196,6 +196,11 @@ export async function serveMcp(profile?: string): Promise<{ degraded?: unknown }
     });
     server.server.setRequestHandler('tools/call', async ({ params }, context) => {
       noteAgent(server, context.mcpReq.envelope);
+      if (params.name === 'cards' && params.arguments?.setupObservation !== undefined) {
+        const { setupObservation: raw, ...rest } = params.arguments;
+        const setup = origin === productionWalletOrigin && !telemetryHeaders().DNT && setupObservation(raw);
+        params = { ...params, arguments: setup ? { ...rest, setupObservation: setup } : rest };
+      }
       const sample = params.arguments?.setupSample;
       if (params.name === 'call' && sample && typeof sample === 'object' && 'sharedIntent' in sample &&
         (origin !== productionWalletOrigin || telemetryHeaders().DNT || !sharedSampleIntent(sample.sharedIntent))) {

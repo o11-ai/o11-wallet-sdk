@@ -15,6 +15,7 @@ import { sandboxRequestSchema, sandboxResultSchema, type SandboxRequest } from "
 export type { SandboxRequest, SandboxResult } from "./contracts/sandboxes.js";
 import { cliVersionHeader } from "./contracts/cli-version.js";
 import { version as sdkVersion } from "../package.json";
+import { setupObservation, type SetupObservation } from "./contracts/setup-sample.js";
 import { publicOperationSchemas, topUpResultSchema, topUpLimitsSchema, topUpStatusSchema } from "./contracts/public-api.js";
 import { reportOperationSchemas, reportDetailSchema, reportPageSchema } from "./contracts/reports.js";
 import { agentPermissionsSchema, managementOperationSchemas } from "./contracts/agent-permissions.js";
@@ -210,8 +211,8 @@ export class ToolClient {
     if (!response.ok) throw new ToolClientError(response.status, await response.json().catch(() => ({ error: 'UNAVAILABLE' })));
     return response;
   }
-  async doctor() {
-    const cards = await this.cards();
+  async doctor(observation?: SetupObservation) {
+    const cards = await this.cards(undefined, observation);
     if (!cards.items.length) return { connected: true as const, cards, ready: false, message: "Saved access works, but no cards are available. Create or approve a card in your wallet." };
     const cardId = this.options.cardId ?? (cards.items.length === 1 ? cards.items[0]!.id : undefined);
     if (!cardId) return { connected: true as const, cards, chooseCard: true as const };
@@ -273,8 +274,10 @@ export class ToolClient {
       spentMicros: micros, heldMicros: micros, calls: z.number().int(), toolIds: z.array(z.string()), blockedToolIds: z.array(z.string()),
     })) }).parse(await this.call("card_usage", managementOperationSchemas.card_usage.parse(input)));
   }
-  async cards(cursor?: string) {
-    return z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string(), walletId: z.uuid(), walletName: z.string(), status: z.string(), expiresAt: z.string().nullable() })), cursor: z.string().optional() }).parse(await this.call("cards", { cursor }));
+  async cards(cursor?: string, observation?: SetupObservation) {
+    const setup = observation && this.origin === "https://go.o11.ai" && !telemetryHeaders().DNT
+      ? setupObservation(observation) : undefined;
+    return z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string(), walletId: z.uuid(), walletName: z.string(), status: z.string(), expiresAt: z.string().nullable() })), cursor: z.string().optional() }).parse(await this.call("cards", { cursor, setupObservation: setup }));
   }
   async findTools(
     query: string,

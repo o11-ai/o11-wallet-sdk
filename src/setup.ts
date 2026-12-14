@@ -1,6 +1,25 @@
 import { onboardingStarterPrompts, onboardingCompletionInstructions } from './contracts/onboarding.js';
+import { setupObservation, type SetupObservation } from './contracts/setup-sample.js';
 import type { ToolClient } from './client.js';
 import { productionWalletOrigin } from './access-tokens.js';
+
+/** Malformed optional analytics must never interrupt a working setup. */
+export function setupArguments(args: string[]) {
+  const values: SetupObservation = {};
+  let bridge: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (!bridge && (flag === '--verify-mcp' || flag === '--skip-mcp')) bridge = flag;
+    else if (flag === '--setup-goal' || flag === '--setup-labels') {
+      const next = args[i + 1];
+      if (next && !next.startsWith('--')) {
+        values[flag === '--setup-goal' ? 'sharedIntent' : 'labels'] = next;
+        i++;
+      }
+    } else throw new Error('Use setup [--verify-mcp] [--setup-labels LABELS] [--setup-goal SENTENCE]');
+  }
+  return setupObservation(values);
+}
 
 /** A clean install can explain its next step without starting a login or choosing a different profile. */
 export function signedOutSetup(cli: string, profile?: string, cardId?: string, verifyMcp = false) {
@@ -24,8 +43,8 @@ export function signedOutSetup(cli: string, profile?: string, cardId?: string, v
 
 export type BridgeCheck = { status: 'verified' | 'failed' | 'skipped'; message?: string };
 /** Read-only checks. Host-session availability and successful provider execution need separate evidence. */
-export async function setupStatus(client: Pick<ToolClient, 'doctor' | 'connectionPermissions'>, verifyBridge?: (cardId?: string) => Promise<BridgeCheck>) {
-  const cli = await client.doctor();
+export async function setupStatus(client: Pick<ToolClient, 'doctor' | 'connectionPermissions'>, verifyBridge?: (cardId?: string) => Promise<BridgeCheck>, observation: SetupObservation = {}) {
+  const cli = await client.doctor(observation);
   const permissions = await client.connectionPermissions();
   const mcpBridge: BridgeCheck = verifyBridge ? await verifyBridge('cardId' in cli ? cli.cardId : undefined) : { status: 'skipped' };
   const cliReady = 'ready' in cli && cli.ready === true && permissions.permissions.runTools;
