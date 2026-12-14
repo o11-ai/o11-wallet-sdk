@@ -1,6 +1,6 @@
 import { isatty } from "node:tty";
 import { reportFlagNames } from './cli-report-arguments.js';
-import { installIdSync, installTrackingEnabled, reportOrigin } from "./cli-install.js";
+import { installIdSync, installTrackingEnabled, loginSetupCode, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
 import { disableCliTelemetry, lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
 import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, ostackFailureProperties, runEnvironment, subcommandName, telemetryEvent,
@@ -32,7 +32,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   const enabled = installTrackingEnabled();
   if (!enabled) disableCliTelemetry();
   const state: { command: string; subcommand?: string; phase: "parse" | "run"; error?: Properties; profileKind?: ProfileKind;
-    runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { method: LoginMethod; started: number; auth?: LoginAuth } } =
+    runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { setupCode?: string; method: LoginMethod; started: number; auth?: LoginAuth } } =
     { command: "other", phase: "parse", transport: "http" };
   // A report's words are free text, so only the command's own flag names are kept.
   const valued = ['--profile', '--card', '--run-id', '--intent'];
@@ -86,7 +86,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   function withOrigin(event: SpooledEvent): SpooledEvent { return state.origin ? { ...event, origin: state.origin } : event; }
   const login = (event: string, extra: Properties) => {
     if (!enabled || !state.login) return;
-    appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
+    appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, ...(state.login.setupCode ? { setup_code: state.login.setupCode } : {}), method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
       ...extra }))]);
   };
   return {
@@ -109,7 +109,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     /** This process hands over to the updated CLI, which records the same command itself. */
     autoUpdate() { state.autoUpdate = true; },
     loginStarted(method: LoginMethod) {
-      state.login = { method, started: performance.now() };
+      state.login = { method, setupCode: enabled ? loginSetupCode() : undefined, started: performance.now() };
       login("cli_login_started", {});
     },
     loginAuth(auth: LoginAuth) { if (state.login) state.login.auth = auth; },

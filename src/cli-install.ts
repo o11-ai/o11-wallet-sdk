@@ -48,15 +48,15 @@ export async function installId() { return installIdSync(); }
  * the install report and the sign-in link so the wallet can follow that copy to this account. Same rule as
  * @o11/tool-contracts/setup-code (not imported: the published CLI bundles a fixed list of contracts).
  */
-async function setupCode() {
-  const read = (value: string | undefined) => {
+export function loginSetupCode() {
+  const read = (value?: string) => {
     const code = value?.trim().toLowerCase() ?? "";
     return /^[a-z2-7]{6}$/.test(code) ? code : undefined;
   };
-  const fromEnv = read(process.env.O11_SETUP_CODE);
-  if (fromEnv) return { code: fromEnv, saved: false };
-  const fromFile = read(await readText(join(telemetryRoot(), "setup-code")));
-  return fromFile ? { code: fromFile, saved: true } : undefined;
+  const env = read(process.env.O11_SETUP_CODE);
+  if (env) return env;
+  try { return read(readFileSync(join(telemetryRoot(), "setup-code"), "utf8")); }
+  catch { return undefined; }
 }
 export function reportOrigin() {
   try { return walletOrigin(process.env.O11_TOOLS_URL || productionWalletOrigin); } catch { return undefined; }
@@ -71,11 +71,11 @@ export async function reportInstall(version: string) {
     if (!installTrackingEnabled() || !target || !origin) return;
     const versionFile = join(telemetryRoot(), "install-version"), previous = await readText(versionFile);
     if (previous === version) return;
-    const [id, setup] = await Promise.all([installId(), setupCode()]);
+    const id = await installId(), setup = loginSetupCode();
     const response = await fetch(`${origin}/v1/cli/installs`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(3000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ installId: id, version, ...(/^\d+\.\d+\.\d+$/.test(previous) ? { previousVersion: previous } : {}),
-        ...target, standalone: compiledCli, ...(setup ? { setupCode: setup.code } : {}) }) });
+        ...target, standalone: compiledCli, ...(setup ? { setupCode: setup } : {}) }) });
     await response.body?.cancel();
     if (response.ok) await writeFile(versionFile, version + "\n", { mode: 0o600 });
   } catch { /* Install counts never affect a command. */ }
@@ -88,7 +88,7 @@ export async function reportInstall(version: string) {
 export async function linkInstall(baseUrl: string, apiKey: string, options: { profile?: string; reused?: boolean } = {}) {
   try {
     if (!installTrackingEnabled()) return;
-    const [id, setup] = await Promise.all([installId(), setupCode()]);
+    const id = await installId(), setup = loginSetupCode();
     const marker = join(credentialDirectory(options.profile), "install-link");
     // A setup code still to send links again, even for an install linked before.
     if (options.reused && !setup) {
@@ -100,13 +100,14 @@ export async function linkInstall(baseUrl: string, apiKey: string, options: { pr
     }
     const response = await fetch(`${walletOrigin(baseUrl)}/v1/cli/installs/link`, { method: "POST", redirect: "error",
       signal: AbortSignal.timeout(options.reused ? 1500 : 3000),
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ installId: id, ...(setup ? { setupCode: setup.code } : {}) }) });
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ installId: id, ...(setup ? { setupCode: setup } : {}) }) });
     await response.body?.cancel();
     // A 4xx will not succeed on retry either; only a server failure leaves the link for a later sign-in.
     if (response.status < 500) {
       await writeFile(marker, id + "\n", { mode: 0o600 });
       // The installer's saved code has done its job once it reaches an account.
-      if (setup?.saved) await rm(join(telemetryRoot(), "setup-code"), { force: true });
+      const file = join(telemetryRoot(), "setup-code");
+      if (setup && (await readText(file)).toLowerCase() === setup) await rm(file, { force: true });
     }
   } catch { /* Install counts never affect sign-in. */ }
 }

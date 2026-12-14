@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.1.103
+
+**Changed**
+- With telemetry enabled, login events include the copied prompt's optional setup code. A successful login clears the corresponding installer code.
+
 ## 0.1.102
 
 **Changed**
