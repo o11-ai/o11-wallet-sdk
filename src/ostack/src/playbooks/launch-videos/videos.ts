@@ -233,7 +233,9 @@ export async function uploadCommand(args: Args): Promise<void> {
         parts[reserved.id] = await sendFile(client, started.id, reserved.id, file.path, started.partBytes, reserved.parts);
       }
       const done = await client.completeVersion(started.id, parts);
-      print({ video: id, version: done.number, id: done.id, cuts: cuts.length, preview: Boolean(previewPath), poster: Boolean(posterPath), url: pageUrl(id) });
+      const url = pageUrl(id);
+      print({ video: id, version: done.number, id: done.id, cuts: cuts.length, preview: Boolean(previewPath), poster: Boolean(posterPath), url,
+        next: `Watch or download version ${done.number} in your o11 workspace under Ostack > Launch videos: ${url}` });
     } catch (error) {
       await client.abandonVersion(started.id).catch(() => undefined);
       throw error;

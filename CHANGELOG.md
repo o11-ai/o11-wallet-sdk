@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.104
+
+- Launch video uploads now tell the team where to watch and download the finished version.
+
 ## 0.1.103
 
 **Changed**
