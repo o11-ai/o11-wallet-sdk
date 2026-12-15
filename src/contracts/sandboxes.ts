@@ -14,13 +14,67 @@ export const sandboxCommandActions = ["exec", "files-list", "files-stat", "files
   "files-rename", "files-copy", "files-access", "files-exists", "files-chmod", "files-chown", "files-symlink", "files-readlink",
   "files-realpath", "files-truncate", "files-mkdtemp", "files-append", "user-default", "user-create", "user-exec", "group-create", "group-add-user", "group-remove-user",
   "user-files-read", "user-files-write", "user-files-mkdir"] as const;
+/** A connection reference is the only proxy material allowed in sandbox requests. */
+export const sandboxProxyReference = z.strictObject({ connectionId: z.uuid() });
+const hostname = z.hostname();
+export const sandboxDomain = z.string().max(253).refine(value => {
+  const name = value.replace(/^\*\./, "");
+  // Numeric hosts belong to the IP parser, including malformed and shortened IP literals.
+  return hostname.safeParse(name).success && !/(?:^|\.)(?:\d+|0x[\da-f]+)$/i.test(name);
+}, "Use a domain or *.domain");
+export const sandboxCidr = z.union([z.cidrv4(), z.cidrv6()]);
+export const sandboxIpRange = z.union([z.ipv4(), z.ipv6(), sandboxCidr]);
+export const sandboxAllowOut = z.array(z.union([z.literal("*"), sandboxDomain, sandboxIpRange])).max(1000);
+export const sandboxDenyOut = z.array(sandboxIpRange).max(1000);
+export const sandboxDnsServers = z.array(z.ipv4()).max(10);
+export const sandboxEgressLists = z.object({
+  allowOut: sandboxAllowOut.optional(), denyOut: sandboxDenyOut.optional(), dnsServers: sandboxDnsServers.optional(),
+});
+export const sandboxForwardURL = z.url({ protocol: /^https$/ }).refine(value => {
+  if (!/^https:\/\/[^/?#\\@\s]+(?:\/[^?#\\\s]*)?$/i.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password && !url.search && !url.hash;
+}, "Use an HTTPS forwarding URL without credentials, query or fragment");
+
+/** Reject inline logins before CLI replay text, transport dispatch or receipts can include them. */
+function safeProxyInput(params: Record<string, unknown>) {
+  const network = params.network && typeof params.network === "object" ? params.network : {};
+  for (const fields of [params, network]) {
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === "egressProxy") {
+        if (!sandboxProxyReference.safeParse(value).success) return false;
+      } else if (/^(?:egress)?proxy(?:url|address|username|password|credentials|token|auth|authorization)?$/i.test(key.replace(/[-_]/g, ""))) return false;
+    }
+  }
+  if ("clearEgressProxy" in network || params.clearEgressProxy !== undefined &&
+    (params.clearEgressProxy !== true || "egressProxy" in network || params.egressProxy !== undefined)) return false;
+  const policy = params.networkPolicy;
+  const allow = policy && typeof policy === "object" && "allow" in policy ? policy.allow : undefined;
+  if (allow && typeof allow === "object" && !Array.isArray(allow)) {
+    for (const rules of Object.values(allow)) {
+      if (Array.isArray(rules) && rules.some(rule => rule && typeof rule === "object" && "forwardURL" in rule
+        && !sandboxForwardURL.safeParse(rule.forwardURL).success)) return false;
+    }
+  }
+  for (const env of [params.env, params.envVars]) {
+    if (env && typeof env === "object" && Object.entries(env).some(([name, value]) =>
+      /^(?:(?:https?|all|socks5?|ftp)_)?proxy_(?:user(?:name)?|pass(?:word)?|auth|token|credentials)$/i.test(name)
+      || /^(?:https?|all|socks5?|ftp)_proxy$/i.test(name) && typeof value === "string" && value.includes("@"))) return false;
+  }
+  return true;
+}
 export const sandboxRequestSchema = z.strictObject({
   action: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
   id: z.string().trim().min(1).max(128).optional(),
   provider: sandboxProviderSchema.optional().describe("Leave out: o11 runs sandboxes on E2B. Boat and Vercel are off; name one only to list, stop or delete an existing sandbox there."),
   connectionId: z.uuid().optional(),
   requestId: z.uuid().optional().describe("Reuse this ID and the same input to recover a mutation; uncertain commands are never automatically repeated."),
-  params: z.record(z.string().min(1).max(100), z.json()).default({}),
+  params: z.record(z.string().min(1).max(100), z.json()).default({})
+    .refine(safeProxyInput, "Use a saved sandbox-proxy connection ID or a credential-free HTTPS forwarding URL. Clear separately with clearEgressProxy=true. Never send proxy credentials.")
+    .refine(params => sandboxEgressLists.safeParse(params).success &&
+      (params.network === undefined || sandboxEgressLists.safeParse(params.network).success),
+      "Check outbound rules. Allow accepts domains, IPs and CIDRs. Deny accepts IPs and CIDRs. DNS servers must be IPv4.").describe(
+    "E2B create: network.egressProxy = {connectionId} for a saved sandbox-proxy. network-policy: pass egressProxy at top level or clearEgressProxy=true. Omitted fields stay unchanged. Never send proxy credentials."),
 });
 export const sandboxSummarySchema = z.object({
   id: z.uuid(), name: z.string(), provider: sandboxProviderSchema, state: z.string(),

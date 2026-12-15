@@ -9,6 +9,10 @@ import { deliveryDetailsSchema } from "./purchases.js";
  * rules (balance alerts and tool settings: owners and admins). Delegated keys never change settings. Password, email,
  * sign-in methods and account deletion are never changed by an agent: security_links returns the pages for a person.
  */
+/** How a person says they heard about o11: one optional tap after sign-up, never required. Attribution only. */
+export const heardFromOptions = ["linkedin", "x", "friend", "google", "ai_assistant", "event", "other"] as const;
+export type HeardFrom = (typeof heardFromOptions)[number];
+
 export const settingsOperationSchemas = {
   get_settings: z.strictObject({}),
   security_links: z.strictObject({}),
@@ -16,7 +20,8 @@ export const settingsOperationSchemas = {
   update_profile: z.strictObject({
     name: z.string().trim().min(1).max(100).optional(),
     username: z.string().trim().min(1).max(64).optional(),
-  }).refine(value => value.name !== undefined || value.username !== undefined, "Choose a change"),
+    heardFrom: z.enum(heardFromOptions).optional(),
+  }).refine(value => value.name !== undefined || value.username !== undefined || value.heardFrom !== undefined, "Choose a change"),
   update_notifications: z.strictObject({
     topics: z.record(z.string().min(1).max(60), z.boolean()).optional(),
     balanceAlert: z.strictObject({ walletId: z.uuid().optional(), enabled: z.boolean(), thresholdMicros: moneySchema.describe("USD micros") }).optional(),
@@ -43,7 +48,7 @@ export const settingsOperationDescriptions: Record<SettingsOperation, string> = 
   get_settings: "Read the person's profile, email topics, balance alerts, saved delivery details on this card's wallet and any buying restriction, whether this connection may change them, and the page for each.",
   security_links: "Pages for password, email, sign-in methods and account deletion. Hand them to the person; agents never change these.",
   oauth_apps: "The workspace's own OAuth apps, without secrets, and the page to add one. Adding an app needs its client secret, so a person does it on that page. Owners and admins.",
-  update_profile: "Change the person's display name, or keep or replace their username once (afterwards only support changes it). Their own profile only. Needs Manage settings.",
+  update_profile: "Change the person's display name, keep or replace their username once (afterwards only support changes it), or record how they heard about o11 (heardFrom, only if they said). Their own profile only. Needs Manage settings.",
   update_notifications: "Turn the person's email topics on or off ({topic id from get_settings: true or false}), or set a wallet's low-balance alert in USD micros, under $100,000 (owners and admins; default wallet: this card's). Needs Manage settings.",
   update_tool_settings: "Turn a tool on or off for the workspace, or save its default inputs. Owners and admins. Needs Manage settings.",
   save_delivery_profile: "Save delivery details (address, phone, instructions) for purchases from a wallet (default: this card's); send id to replace saved ones. Needs Manage settings.",

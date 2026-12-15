@@ -28,7 +28,7 @@ const connectionId = z.uuid().describe("A connected account, from connections or
 const permission = z.string().min(1).max(40).optional().describe("Sign-in access to ask for: read (default) or manage.");
 const task = z.string().trim().max(300).optional().describe("One sentence the person sees: what you need the account for.");
 const credentials = z.record(z.string().min(1).max(60), z.string().min(1).max(8000)).optional()
-  .describe("For API-key providers: the key fields, only when the person gave them to you. Prefer the link so the key never passes through you.");
+  .describe("For API-key providers: the key fields, only when the person gave them to you. Prefer the link so the key never passes through you. For sandbox-proxy always use the link.");
 export const accountOperationSchemas = {
   connect_account: z.strictObject({
     provider: z.string().min(1).max(100).optional().describe("Provider to connect, such as google-search-console or apollo. Starts a new request."),
@@ -41,7 +41,9 @@ export const accountOperationSchemas = {
     waitSeconds: z.number().int().min(0).max(accountRequestMaxWaitSeconds).optional()
       .describe(`With requestId: wait up to ${accountRequestMaxWaitSeconds} seconds for the person to finish instead of polling.`),
   }).refine(value => [value.provider, value.requestId, value.connectionId].filter(Boolean).length === 1,
-    "Send provider to connect, or requestId or connectionId to check"),
+    "Send provider to connect, or requestId or connectionId to check")
+    .refine(value => value.provider !== "sandbox-proxy" || !value.credentials,
+      "Connect sandbox-proxy using the wallet link. Never send proxy credentials."),
   update_account: z.strictObject({
     connectionId,
     resourceId: z.string().min(1).max(500).optional().describe("The site, channel or account to use, from connect_account's choices."),

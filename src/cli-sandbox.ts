@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
-import { sandboxRequestSchema, type SandboxInput } from './contracts/sandboxes.js';
+import { sandboxProxyReference, sandboxRequestSchema, type SandboxInput } from './contracts/sandboxes.js';
 import { sandboxPreviewArguments } from './cli-sandbox-preview.js';
 import { sandboxUsage } from './cli-sandbox-usage.js';
 
@@ -11,7 +11,7 @@ const withoutId = new Set(['create', 'get-or-create', 'list', 'limits', 'help', 
   'ai-login-status', 'ai-login-save', 'ai-login-delete']);
 const booleanFlags = new Set(['detach', 'detached', 'sudo', 'no-env', 'no-snapshots', 'no-monitoring', 'fail-fast',
   'no-auto-stop', 'persistent', 'ephemeral', 'public', 'force', 'yes', 'follow', 'delete-orphan-snapshots', 'delete-snapshots', 'no-wait', 'stdin', 'close', 'resume', 'rotate',
-  'matrix', 'auto-pause', 'auto-resume', 'no-internet', 'recursive', 'keep-running', 'full-size', 'approve', 'renew', 'no-prepare', 'prepare', 'shell-only', 'sign-in-later', 'all', 'keep', 'localhost', 'overwrite', 'fast', 'new', 'in-place', 'strict', 'background', 'non-persistent']);
+  'matrix', 'clear-egress-proxy', 'auto-pause', 'auto-resume', 'no-internet', 'recursive', 'keep-running', 'full-size', 'approve', 'renew', 'no-prepare', 'prepare', 'shell-only', 'sign-in-later', 'all', 'keep', 'localhost', 'overwrite', 'fast', 'new', 'in-place', 'strict', 'background', 'non-persistent']);
 /** IDs, names and paths stay text even when they look like numbers (--command-id 5815). */
 const textFlags = new Set(['connection', 'cursor', 'from-sandbox', 'name', 'username', 'groupname', 'path', 'cwd', 'workdir', 'share-code', 'snapshot', 'template', 'mask-request-host',
   // File text and command input stay as typed: --content 123 writes the three characters 123.
@@ -127,10 +127,14 @@ export function sandboxArguments(values: string[]) {
       const env = params[flag === 'tag' ? 'tags' : flag] ??= {};
       if (!env || typeof env !== 'object' || Array.isArray(env)) throw new Error(`Use an object for ${flag}`);
       put(env as Record<string, unknown>, value.slice(0, split), value.slice(split + 1));
-    } else if (['allow-out', 'deny-out', 'allow-public-traffic', 'mask-request-host'].includes(flag)) {
+    } else if (['allow-out', 'deny-out', 'egress-proxy', 'allow-public-traffic', 'mask-request-host'].includes(flag)) {
       const network = params.network ??= {};
       if (!network || typeof network !== 'object' || Array.isArray(network)) throw new Error('Use an object for network');
-      if (flag === 'allow-out' || flag === 'deny-out') {
+      if (flag === 'egress-proxy') {
+        const ref = sandboxProxyReference.safeParse({ connectionId: value });
+        if (!ref.success) throw new Error('Use --egress-proxy CONNECTION_UUID for a saved sandbox-proxy. Never pass proxy credentials.');
+        put(network as Record<string, unknown>, 'egressProxy', ref.data);
+      } else if (flag === 'allow-out' || flag === 'deny-out') {
         if (typeof value !== 'string' || !value) throw new Error(`Use --${flag} DOMAIN|CIDR`);
         const rules = Reflect.get(network, keyName(flag));
         Reflect.set(network, keyName(flag), [...(Array.isArray(rules) ? rules : []), value]);
@@ -246,6 +250,10 @@ export async function sandboxRequest(values: string[]) {
     });
     put(params, 'hostedPorts', ports); delete params.host;
   }
+  const network = params.network && typeof params.network === 'object' ? params.network : {};
+  const proxy = Reflect.get(network, 'egressProxy') ?? params.egressProxy;
+  if (params.clearEgressProxy !== undefined && (parsed.request.action !== 'network-policy' || proxy !== undefined || params.clearEgressProxy !== true))
+    throw new Error('Use --clear-egress-proxy only with network-policy and without --egress-proxy.');
   return sandboxRequestSchema.parse({ ...parsed.request, params });
 }
 

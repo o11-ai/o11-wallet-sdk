@@ -30,7 +30,8 @@ const commands = `  operation REQUEST_UUID          Check a previous request bef
     --metadata KEY=VALUE          E2B metadata, filterable with list --tag
     --auto-pause                  Pause when time runs out (the default; --param onTimeout=kill deletes). --auto-resume wakes it on traffic
     --no-internet                 Disable outbound internet. Skip automatic CLI preparation and sign-in from this computer.
-    --allow-out DOMAIN|CIDR --deny-out CIDR   Outbound rules; repeat each flag. Allow wins
+    --allow-out DOMAIN|IP|CIDR --deny-out IP|CIDR   Outbound rules; repeat each flag. Allow wins
+    --egress-proxy CONNECTION_UUID  Personal sandbox-proxy account on this card. TLS SOCKS5 for permitted TCP only. Never pass a login here
     --allow-public-traffic=false  E2B requires a traffic token. Desktop, browser and preview links won't work
     --mask-request-host HOST      Host header E2B sends to your app
   Boat create options: --type small|default|large|xlarge --setup-file FILE --file REMOTE=LOCAL --fail-fast
@@ -87,7 +88,9 @@ const commands = `  operation REQUEST_UUID          Check a previous request bef
   forward NAME --remote PORT [--local PORT] [--bind ADDR]   Tunnel a sandbox port to this computer
   host NAME --port PORT           E2B: the port's public URL. Boat: its hosted link (--public, --rotate, --localhost)
   domain NAME [--port PORT]       Vercel: o11 link for an exposed port
-  network-policy NAME             Change outbound rules now. E2B: --allow-out/--deny-out. Vercel: --network-policy
+  network-policy NAME             E2B: --allow-out/--deny-out, --egress-proxy CONNECTION_UUID or --clear-egress-proxy
+                                  Omitted E2B fields stay unchanged. Supply full rules for unverified transforms.
+                                  Boat: --network '{"mode":"deny"}'. Vercel: --network-policy replaces the full policy
   desktop NAME [--open]           One-use link to the sandbox's desktop
   browser NAME                   Show only a browser
     --url https://site/path --expect "Sign in"  On an E2B desktop, open a fresh Chrome window and verify the exact address

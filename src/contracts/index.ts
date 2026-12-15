@@ -165,6 +165,7 @@ export interface ToolDefinition {
     | "sandbox.get"
     | "sandbox.list"
     | "sandbox.extend"
+    | "sandbox.network-policy"
     | "sandbox.stop"
     | "sandbox.resume"
     | "sandbox.delete";
@@ -318,6 +319,7 @@ export const toolDefinitionSchema: z.ZodType<ToolDefinition> = z
         "sandbox.get",
         "sandbox.list",
         "sandbox.extend",
+        "sandbox.network-policy",
         "sandbox.stop",
         "sandbox.resume",
         "sandbox.delete",

@@ -269,7 +269,7 @@ export const callManyDescription = `Run up to ${maxCallsPerBatch} independent ca
 
 export const publicOperationDescriptions: Record<keyof typeof publicOperationSchemas, string> = {
   ...listingOperationDescriptions,
-  sandbox: `E2B cloud VM. For shell and files from this session, create without guest agents.
+  sandbox: `E2B cloud VM. For outbound TCP use params.network.egressProxy={connectionId} on create (saved sandbox-proxy account). To update use network-policy with params.egressProxy={connectionId} or params.clearEgressProxy=true. Omitted E2B fields stay unchanged. Never send proxy credentials. For shell and files from this session, create without guest agents.
 {"action":"create","params":{"name":"work","agents":{"claude":{"enabled":false},"codex":{"enabled":false}}}}
 Once sandbox.state is running, use its name or sandbox.id directly.
 On create, set params.repo to a public GitHub OWNER/REPO and optionally params.branch. Check data.checkout for the commit under ~/workspaces/OWNER/REPO. Existing guests keep their files.

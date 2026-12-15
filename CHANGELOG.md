@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.105
+
+- `update_profile` can record how the person heard about o11 (`heardFrom`), only when they said.
+
 ## 0.1.104
 
 - Launch video uploads now tell the team where to watch and download the finished version.
