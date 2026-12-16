@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** The directory has its own MCP audience, even when the same client uses /mcp. */
+export const directoryMcpPath = "/mcp/claude-directory";
+
 /** A card URL identifies the requested card, never a credential. */
 export function cardAccessUrl(origin: string, cardId?: string, name?: string) {
   const base = new URL(origin).origin;
@@ -12,6 +15,8 @@ export function parseCardAccessUrl(value: string, origin: string) {
   const url = new URL(value);
   if (url.origin !== new URL(origin).origin || url.search || url.hash || url.username || url.password)
     throw new Error("Use this wallet's connection URL");
+  if (url.pathname === directoryMcpPath && value === url.origin + directoryMcpPath)
+    return { resource: value, cardId: undefined, name: undefined };
   if (url.pathname === "/mcp") return { resource: url.href, cardId: undefined, name: undefined };
   const agent = /^\/mcp\/agents\/([^/]+)$/.exec(url.pathname);
   if (agent) {

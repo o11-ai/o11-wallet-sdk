@@ -14,6 +14,9 @@ import { defaultBlockStatus, o11SkillInstalled } from "./default-instructions.js
 import { detectAgentHost, withMcpClient, type AgentHost } from "./agent-host.js";
 import type { LoginAuth } from "./browser-login.js";
 
+// Each invocation has its own ID. A code request or MCP challenge normally exits without a credential.
+type LoginStep = "single" | "email_request" | "email_verify" | "mcp_request" | "mcp_verify";
+
 /**
  * Usage telemetry for one CLI process (see cli-install.ts for what is collected). Off with DO_NOT_TRACK=1 or
  * O11_TELEMETRY=0: then no install ID is read or created, only the opt-out header is sent and nothing is written or posted.
@@ -32,7 +35,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   const enabled = installTrackingEnabled();
   if (!enabled) disableCliTelemetry();
   const state: { command: string; subcommand?: string; phase: "parse" | "run"; error?: Properties; profileKind?: ProfileKind;
-    runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { setupCode?: string; method: LoginMethod; started: number; auth?: LoginAuth } } =
+    runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { attemptId?: string; step: LoginStep; setupCode?: string; method: LoginMethod; started: number; auth?: LoginAuth } } =
     { command: "other", phase: "parse", transport: "http" };
   // A report's words are free text, so only the command's own flag names are kept.
   const valued = ['--profile', '--card', '--run-id', '--intent'];
@@ -88,8 +91,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   // A profile on a preview or local wallet reports there, not to production.
   function withOrigin(event: SpooledEvent): SpooledEvent { return { ...event, origin: state.origin ?? reportOrigin() }; }
   const login = (event: string, extra: Properties) => {
-    if (!enabled || !state.login) return;
-    appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, ...(state.login.setupCode ? { setup_code: state.login.setupCode } : {}), method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
+    if (!enabled || !state.login?.attemptId) return;
+    appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, login_attempt_id: state.login.attemptId, login_step: state.login.step, ...(state.login.setupCode ? { setup_code: state.login.setupCode } : {}), method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
       ...extra }))]);
   };
   return {
@@ -111,8 +114,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     ostackFailed(code: string) { state.error = ostackFailureProperties(code); },
     /** This process hands over to the updated CLI, which records the same command itself. */
     autoUpdate() { state.autoUpdate = true; },
-    loginStarted(method: LoginMethod) {
-      state.login = { method, setupCode: enabled ? loginSetupCode() : undefined, started: performance.now() };
+    loginStarted(method: LoginMethod, step: LoginStep = "single") {
+      state.login = { method, step, attemptId: enabled ? crypto.randomUUID() : undefined, setupCode: enabled ? loginSetupCode() : undefined, started: performance.now() };
       login("cli_login_started", {});
     },
     loginAuth(auth: LoginAuth) { if (state.login) state.login.auth = auth; },

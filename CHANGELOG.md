@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.109
+
+- The SDK recognizes the restricted o11 Wallet plugin URL at `/mcp/claude-directory`. Standard connections still use `/mcp`.
+
+## 0.1.108
+
+- CLI sign-in telemetry distinguishes login steps and correlates events within the same invocation. Existing telemetry preferences still apply.
+- Setup supports one explicitly approved, relevant read-only result after sign-in, with a free public example when no safe match is available.
+
 ## 0.1.107
 
 - Ostack's setup skill and sandbox steps run a scheduled workflow once with the person and wait for their OK before turning its schedule on. They accept the shorter Ostack setup prompt, whose key block no longer names the wallet or the key's expiry.

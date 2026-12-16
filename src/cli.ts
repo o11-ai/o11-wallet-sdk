@@ -617,7 +617,9 @@ try {
   } else if (command === 'login') {
     const emailCode = args.includes('--code-stdin') || args.includes('--email');
     const mcpCode = args.includes('--mcp');
-    telemetry.loginStarted(args.includes('--key-stdin') ? 'key_stdin' : emailCode || mcpCode || manualBrowserLogin(args.includes('--no-browser')) ? 'no_browser' : 'browser');
+    telemetry.loginStarted(args.includes('--key-stdin') ? 'key_stdin' : emailCode || mcpCode || manualBrowserLogin(args.includes('--no-browser')) ? 'no_browser' : 'browser',
+      mcpCode ? args.includes('--code') ? 'mcp_verify' : 'mcp_request'
+        : args.includes('--code-stdin') ? 'email_verify' : emailCode ? 'email_request' : 'single');
     if (emailCode) telemetry.loginAuth('email');
     if (mcpCode || !args.includes('--key-stdin')) {
       // Sign-in through a connected MCP also takes two commands (mcp-login.ts): --mcp, then --mcp --code.
