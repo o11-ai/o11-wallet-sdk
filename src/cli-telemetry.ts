@@ -67,14 +67,17 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   if (enabled) {
     const id = (() => { try { return installIdSync(); } catch { return undefined; } })();
     useInstallId(id);
-    if (id) flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
     // A person types at a terminal (both ends a TTY); anything else without an agent is a script.
     agent = detectAgentHost(process.env, isatty(0) && isatty(1));
     environment = runEnvironment(process.env, { stdin: isatty(0), stdout: isatty(1) }, { version, standalone: compiledCli }, agent);
     // Wallet requests carry the same host, so the wallet's own events can be split by the agent that ran the CLI.
     noteAgentHost(agent);
     // After an auto-update hand-off the updated child records this command itself (auto_update: child), so the parent stays quiet.
-    process.once("exit", code => { if (!state.autoUpdate) appendSpoolSync([withOrigin(commandEvent(code))]); });
+    process.once("exit", code => {
+      if (state.autoUpdate || !id) return;
+      appendSpoolSync([withOrigin(commandEvent(code))]);
+      flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
+    });
   }
   function defaultBlockProperty(host: string | undefined): Properties {
     try {
@@ -83,7 +86,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     } catch { return {}; } // Never fails the command it describes.
   }
   // A profile on a preview or local wallet reports there, not to production.
-  function withOrigin(event: SpooledEvent): SpooledEvent { return state.origin ? { ...event, origin: state.origin } : event; }
+  function withOrigin(event: SpooledEvent): SpooledEvent { return { ...event, origin: state.origin ?? reportOrigin() }; }
   const login = (event: string, extra: Properties) => {
     if (!enabled || !state.login) return;
     appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, ...(state.login.setupCode ? { setup_code: state.login.setupCode } : {}), method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
@@ -101,7 +104,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     running() { state.phase = "run"; },
     profile(kind: ProfileKind) { state.profileKind = kind; },
     /** The wallet this command talks to; its events are posted there. */
-    wallet(baseUrl: string) { try { const origin = walletOrigin(baseUrl); if (origin !== reportOrigin()) state.origin = origin; } catch { /* default origin */ } },
+    wallet(baseUrl: string) { try { const origin = walletOrigin(baseUrl); state.origin = origin; } catch { /* default origin */ } },
     run(runId: string) { state.runId = runId; },
     failed(error: unknown) { state.error = classifyError(error, state.phase, state.command); },
     /** ostack and kit print their own failure; this keeps its stable code. */

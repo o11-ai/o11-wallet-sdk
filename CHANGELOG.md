@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.106
+
+- The CLI sends command telemetry after exit, including the last command in a session. Failed uploads can retry on the next run. Tracking preferences still apply.
 
 ## 0.1.105
 

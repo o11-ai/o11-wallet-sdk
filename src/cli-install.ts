@@ -102,8 +102,8 @@ export async function linkInstall(baseUrl: string, apiKey: string, options: { pr
       signal: AbortSignal.timeout(options.reused ? 1500 : 3000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ installId: id, ...(setup ? { setupCode: setup } : {}) }) });
     await response.body?.cancel();
-    // A 4xx will not succeed on retry either; only a server failure leaves the link for a later sign-in.
-    if (response.status < 500) {
+    // A refused or rate-limited link must not consume attribution or mark the install as linked.
+    if (response.ok) {
       await writeFile(marker, id + "\n", { mode: 0o600 });
       // The installer's saved code has done its job once it reaches an account.
       const file = join(telemetryRoot(), "setup-code");

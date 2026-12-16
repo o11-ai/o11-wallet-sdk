@@ -464,7 +464,7 @@ function print(value: unknown, detailed = false) {
 
 // Anonymous install count, once per version; it runs beside the command and never prints or fails it (cli-install.ts).
 const installReport = import('./cli-install.js').then(({ reportInstall }) => reportInstall(version)).catch(() => undefined);
-// Usage events (cli-telemetry.ts): spooled at exit, posted beside the next command, off with DO_NOT_TRACK=1 or O11_TELEMETRY=0.
+// Usage events (cli-telemetry.ts): posted in the background after exit, off with DO_NOT_TRACK=1 or O11_TELEMETRY=0.
 const telemetry = startCliTelemetry(version, process.argv.slice(2), isWalletCommand);
 try {
   const values = process.argv.slice(2);
@@ -544,6 +544,7 @@ try {
   if (!help && !['--version', 'version', 'keys', 'generate_session_id', 'session-id', 'update', 'login', 'logout'].includes(command!)) {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     const config = await readConfig(profile, { refresh: false }).catch(() => undefined);
+    if (config) { telemetry.profile(profileKind(profile, config)); telemetry.wallet(config.baseUrl); }
     const { prepareCliUpdate } = await import('./cli-auto-update.js');
     const update = config ? await prepareCliUpdate(config.baseUrl, command === 'setup' || command === 'doctor') : undefined;
     cliUpdate = update?.check;

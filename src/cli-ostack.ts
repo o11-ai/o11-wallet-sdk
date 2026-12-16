@@ -9,7 +9,8 @@ import {
 import { profileTokenProvider, readConfig } from './config.js';
 import { walletOrigin } from './access-tokens.js';
 import { version } from '../package.json';
-import { taskHeaders, telemetryHeaders } from './cli-telemetry-context.js';
+import { cliVersionHeader } from './contracts/cli-version.js';
+import { noteWalletResponse, taskHeaders, telemetryHeaders } from './cli-telemetry-context.js';
 
 type Method = 'GET' | 'PUT' | 'PATCH' | 'POST' | 'DELETE';
 
@@ -68,7 +69,7 @@ export function walletRequester(profile: string | undefined) {
     const send = () => fetch(target, {
       method, redirect: 'error', signal: AbortSignal.timeout(bytes ? 300_000 : 20_000),
       headers: {
-        Authorization: `Bearer ${token}`, ...telemetryHeaders(), ...taskHeaders(target), ...(saved.customer ? { 'X-Customer': saved.customer } : {}),
+        Authorization: `Bearer ${token}`, [cliVersionHeader]: version, ...telemetryHeaders(), ...taskHeaders(target), ...(saved.customer ? { 'X-Customer': saved.customer } : {}),
         ...(body === undefined ? {} : { 'Content-Type': bytes ? 'application/octet-stream' : 'application/json' }),
       },
       ...(body === undefined ? {} : { body: bytes ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body) }),
@@ -85,6 +86,7 @@ export function walletRequester(profile: string | undefined) {
       }
       response = await reach();
     }
+    noteWalletResponse(response.status, response.headers.get('X-Request-Id'));
     const parsed: unknown = await response.json().catch(() => null);
     if (!response.ok) throw failure(response.status, parsed);
     return parsed;
