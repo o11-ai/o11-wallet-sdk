@@ -56,9 +56,15 @@ export const invocationHistoryInputSchema = z.strictObject({
   since: z.iso.datetime({ offset: true }).optional(),
 });
 export type InvocationHistoryInput = z.input<typeof invocationHistoryInputSchema>;
+/** Lifetime E2B compute on the original create. Separate from the one-time call fee and run totals. */
+export const sandboxRuntimeSchema = z.object({
+  billingMode: z.enum(["platform", "customer"]),
+  heldMicros: moneySchema, chargedMicros: moneySchema, releasedMicros: moneySchema,
+});
+export type SandboxRuntime = z.infer<typeof sandboxRuntimeSchema>;
 export const invocationSummarySchema = z.object({
   id: z.uuid(), shortId: invocationShortIdSchema.optional(), toolId: z.string(), toolName: z.string(), state: invocationStateSchema,
-  reservedMicros: moneySchema, billedMicros: moneySchema.nullable(),
+  reservedMicros: moneySchema, billedMicros: moneySchema.nullable(), sandboxRuntime: sandboxRuntimeSchema.optional(),
   createdAt: z.iso.datetime(), completedAt: z.iso.datetime().nullable(), runId: z.uuid().optional(),
 });
 export const invocationHistoryPageSchema = z.object({

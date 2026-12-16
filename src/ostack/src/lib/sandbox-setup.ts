@@ -138,7 +138,7 @@ export function sandboxSetupSteps(origin: string, agent?: AiLoginAgent) {
     { step: "run_check", request: exec(runCheckScript(), { OSTACK_PROMPT: "{prompt}" }),
       then: "For the ostack-setup checks on go: fill {prompt} with the check and it runs {agent} in ~/ostack the way a scheduled run does. Its output is the check's answer. Skip it otherwise." },
     { step: "turn_on_schedules", request: exec(scheduleScript("{agent}")),
-      then: "Only after {agent} is signed in (install_ostack's agents-status, or deliver_login) and the person's schedules are saved (kit_write schedule, or o11 ostack schedule set with the CLI) with a timezone (kit_read settings or o11 ostack settings show; save one with kit_write settings or o11 ostack settings set timezone if it is missing). Run again after schedules change, or wait: cron reinstalls them every 15 minutes." },
+      then: "Before the first time, run the workflow once with the person (run_check with the workflow as its prompt, or kit_run), show what it would send or report, wait for their OK and say what a typical run costs. Only after {agent} is signed in (install_ostack's agents-status, or deliver_login) and the person's schedules are saved (kit_write schedule, or o11 ostack schedule set with the CLI) with a timezone (kit_read settings or o11 ostack settings show; save one with kit_write settings or o11 ostack settings set timezone if it is missing). Run again after schedules change, or wait: cron reinstalls them every 15 minutes." },
   ];
   if (agent) for (const step of steps) step.request = JSON.parse(JSON.stringify(step.request).replaceAll("{agent}", agent)) as SandboxSetupRequest;
   return {

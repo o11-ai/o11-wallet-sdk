@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.107
+
+- Ostack's setup skill and sandbox steps run a scheduled workflow once with the person and wait for their OK before turning its schedule on. They accept the shorter Ostack setup prompt, whose key block no longer names the wallet or the key's expiry.
+
 ## 0.1.106
 
 - The CLI sends command telemetry after exit, including the last command in a session. Failed uploads can retry on the next run. Tracking preferences still apply.

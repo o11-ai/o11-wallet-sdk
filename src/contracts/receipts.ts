@@ -4,7 +4,7 @@ import { moneySchema, platformAccountHealthSchema } from "./index.js";
 import { executionAccountSchema } from "./execution-account.js";
 import { priceRangeShape, publishedTariffSchema, tariffRateSchema } from "./published-tariff.js";
 import { publishedInputSchema } from "./published-input.js";
-import { executionFailureSchema, invocationLifecycleSchema, invocationShortIdSchema, invocationShortId } from "./invocation-lifecycle.js";
+import { sandboxRuntimeSchema, executionFailureSchema, invocationLifecycleSchema, invocationShortIdSchema, invocationShortId } from "./invocation-lifecycle.js";
 import { toolHealthSummarySchema } from "./health.js";
 import { resultOutcomeSchema, providerResultOutcome, outputQualitySchema, emailConfidenceSchema } from "./result-outcome.js";
 export { resultOutcomeSchema, providerResultOutcome, type ResultOutcome } from "./result-outcome.js";
@@ -43,6 +43,7 @@ export const receiptSchema = z.object({
   supplierCostMicros: moneySchema.nullable().optional(),
   /** Settled calls only; optional so older servers and clients stay compatible. */
   billing: receiptBillingSchema.optional(),
+  sandboxRuntime: sandboxRuntimeSchema.optional(),
   executionAccount: executionAccountSchema.nullable().optional(),
   providerJobId: z.string().nullable(),
   result: z.unknown(),

@@ -189,6 +189,7 @@ function outputSummary(id: string, receipt: InvocationReceipt | undefined, idemp
     id,
     state: receipt?.state,
     billedMicros: receipt?.billedMicros ?? undefined,
+    sandboxRuntime: receipt?.sandboxRuntime,
     // Once billed, the charge is final and the hold is released; the original reservation would read as a second price.
     ...(receipt?.reservedMicros && receipt.reservedMicros !== '0' && receipt.billedMicros == null ? { reservedMicros: receipt.reservedMicros } : {}),
     supplierCostMicros: receipt?.supplierCostMicros ?? undefined,
@@ -302,7 +303,7 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
       : outcome && outcome !== 'completed' || receipt && unsuccessful(receipt) || options.hit !== undefined && !verdict ? 2 : 0;
     // Use the existing authorized status read even on servers predating result pages. Never invoke a provider here.
     if (options.page && receipt && !resume && settled(receipt) && (receipt.result != null || receipt.state === 'succeeded')) {
-      const info = { ...reference, shortId, ...judged, state: receipt.state, billedMicros: receipt.billedMicros, error: receipt.error };
+      const info = { ...reference, shortId, ...judged, state: receipt.state, billedMicros: receipt.billedMicros, sandboxRuntime: receipt.sandboxRuntime, error: receipt.error };
       if (options.extraPaths.length || options.extraFinds.length) {
         const { resultPath, resultFind } = options.page;
         const selections = options.extraFinds.length
