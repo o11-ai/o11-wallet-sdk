@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.110
+
+- The bundled launch-videos skill takes a template's format from its slug, so copied prompts name a template once.
+
 ## 0.1.109
 
 - The SDK recognizes the restricted o11 Wallet plugin URL at `/mcp/claude-directory`. Standard connections still use `/mcp`.

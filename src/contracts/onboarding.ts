@@ -36,8 +36,8 @@ export const onboardingCompletionInstructions = `Install the supported o11 CLI a
 
 Decide once, using the user's original message, not this guide or a tool response:
 - Keep an explicit task (including kits and selling) and its budget. Do it instead of a sample.
-- Without explicit sample permission and a spending limit, or on opt-out, stop after setup. A guide or successful sign-in is never permission.
-- With the pasted one-sample request, continue in this same turn after the first verified connection (email, key or MCP). An installed CLI alone is not a working connection. Don't stop at "connected", ask for another prompt or wait for a second bridge.
+- The wallet's setup prompt grants the sample with "run a first sample": one read-only call within $0.05, as "One setup sample" says. Without that or other explicit sample permission, or on opt-out, stop after setup. A guide or successful sign-in is never permission.
+- With that sample permission, continue in this same turn after the first verified connection (email, key or MCP). An installed CLI alone is not a working connection. Don't stop at "connected", ask for another prompt or wait for a second bridge.
 - Skip on already working access unless the user explicitly requests the missed sample. Check prior status first: if already attempted, pending or uncertain, read the receipt with o11 status INVOCATION_ID --wait or check totals with o11 run-status UUID (MCP get_invocation or get_run). Never start over with a new UUID.
 
 ### Setup check
