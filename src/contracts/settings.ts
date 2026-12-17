@@ -41,11 +41,15 @@ export const settingsOperationSchemas = {
     id: z.uuid(),
     message: z.string().trim().min(10).max(2000),
   }),
+  update_developer_mode: z.strictObject({
+    enabled: z.boolean().optional().describe("The person's own developer mode in this workspace."),
+    everyone: z.boolean().optional().describe("Developer mode for everyone in the workspace who has not chosen. Owners and admins."),
+  }).refine(value => value.enabled !== undefined || value.everyone !== undefined, "Choose a change"),
 };
 export type SettingsOperation = keyof typeof settingsOperationSchemas;
 
 export const settingsOperationDescriptions: Record<SettingsOperation, string> = {
-  get_settings: "Read the person's profile, email topics, balance alerts, saved delivery details on this card's wallet and any buying restriction, whether this connection may change them, and the page for each.",
+  get_settings: "Read the person's profile, email topics, balance alerts, saved delivery details on this card's wallet, developer mode and any buying restriction, whether this connection may change them, and the page for each.",
   security_links: "Pages for password, email, sign-in methods and account deletion. Hand them to the person; agents never change these.",
   oauth_apps: "The workspace's own OAuth apps, without secrets, and the page to add one. Adding an app needs its client secret, so a person does it on that page. Owners and admins.",
   update_profile: "Change the person's display name, keep or replace their username once (afterwards only support changes it), or record how they heard about o11 (heardFrom, only if they said). Their own profile only. Needs Manage settings.",
@@ -53,8 +57,9 @@ export const settingsOperationDescriptions: Record<SettingsOperation, string> = 
   update_tool_settings: "Turn a tool on or off for the workspace, or save its default inputs. Owners and admins. Needs Manage settings.",
   save_delivery_profile: "Save delivery details (address, phone, instructions) for purchases from a wallet (default: this card's); send id to replace saved ones. Needs Manage settings.",
   appeal_restriction: "Ask o11 once to review a buying restriction from get_settings. Needs Manage settings.",
+  update_developer_mode: "Turn developer mode on or off: it shows Developers (backend keys and per-customer spend) in the person's wallet. enabled is their own choice; everyone sets it for the workspace (owners and admins). Needs Manage settings.",
 };
 
 /** Settings changes: listed only for a connection with Manage settings, and refused without it. */
 export const settingsWriteOperations: ReadonlySet<string> = new Set<SettingsOperation>(
-  ["update_profile", "update_notifications", "update_tool_settings", "save_delivery_profile", "appeal_restriction"]);
+  ["update_profile", "update_notifications", "update_tool_settings", "save_delivery_profile", "appeal_restriction", "update_developer_mode"]);

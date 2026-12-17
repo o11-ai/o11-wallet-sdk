@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.111
+
+- `o11 create-backend-key` saves a backend key for your own product's server to a new private file, as `create-api-key` does for card keys.
+
 ## 0.1.110
 
 - The bundled launch-videos skill takes a template's format from its slug, so copied prompts name a template once.

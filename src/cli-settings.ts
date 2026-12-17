@@ -3,7 +3,7 @@ import { settingsOperationSchemas, type SettingsOperation } from './contracts/se
 
 export const settingsUsage = 'Use o11 settings [security | oauth-apps [PROVIDER]] | name NAME | username NAME | email TOPIC on|off | '
   + 'balance-alert on|off --threshold MICROS [--wallet ID] | tool TOOL_ID on|off | tool TOOL_ID --defaults FILE|- | '
-  + 'delivery NAME --details FILE|- [--id ID] [--wallet ID] | appeal RESTRICTION_ID MESSAGE';
+  + 'delivery NAME --details FILE|- [--id ID] [--wallet ID] | appeal RESTRICTION_ID MESSAGE | developer on|off | developer-everyone on|off';
 
 /** A JSON file (or - for stdin) read into one field before the input is checked. */
 type SettingsCommand = { operation: SettingsOperation; input: Record<string, unknown>; file?: { field: 'defaults' | 'details'; path: string } };
@@ -61,6 +61,8 @@ export function settingsArguments(args: string[]): SettingsCommand {
       return check('save_delivery_profile', { name: positionals.join(' '), ...(values['--id'] ? { id: values['--id'] } : {}),
         ...(values['--wallet'] ? { walletId: values['--wallet'] } : {}) }, { field: 'details', path: values['--details'] });
     }
+    case 'developer': if (rest.length !== 1) throw new Error(settingsUsage); return check('update_developer_mode', { enabled: onOff(rest[0]) });
+    case 'developer-everyone': if (rest.length !== 1) throw new Error(settingsUsage); return check('update_developer_mode', { everyone: onOff(rest[0]) });
     case 'appeal': {
       const [id, ...message] = rest;
       if (!id || !message.length) throw new Error(settingsUsage);

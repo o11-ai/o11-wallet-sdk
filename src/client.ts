@@ -266,6 +266,11 @@ export class ToolClient {
     return z.object({ id: z.uuid(), token: z.string().nullable(), created: z.boolean() }).parse(await this.call("create_api_key", managementOperationSchemas.create_api_key.parse(input)));
   }
   async revokeApiKey(id: string) { return this.call("revoke_api_key", { id: z.uuid().parse(id) }); }
+  /** A backend key for your own product's server, within this connection's card-creation limits. The secret is returned once. */
+  async createBackendKey(input: z.input<typeof managementOperationSchemas.create_backend_key>) {
+    return z.object({ id: z.uuid(), token: z.string().nullable(), created: z.boolean() })
+      .parse(await this.call("create_backend_key", managementOperationSchemas.create_backend_key.parse(input)));
+  }
   /** Spend and calls for each card this connection created, for one UTC month (default this month). Bill each customer from it. */
   async cardUsage(input: z.input<typeof managementOperationSchemas.card_usage> = {}) {
     const micros = z.string().regex(/^\d+$/);

@@ -182,11 +182,11 @@ function validateArguments() {
     providersArguments(args);
   } else if (command === 'avatar') {
     avatarArguments(args);
-  } else if (command === 'create-api-key') {
+  } else if (command === 'create-api-key' || command === 'create-backend-key') {
     const values = args.slice(0, -2);
     if (args.at(-2) !== '--output' || !args.at(-1) || args.at(-1)!.startsWith('--') ||
       !(values.length === 1 && !values[0]!.startsWith('--') || values.length === 2 && values[0] === '--input' && !!values[1]))
-      throw new Error('Use o11 create-api-key --input FILE|- --output NEW_PRIVATE_FILE');
+      throw new Error(`Use o11 ${command} --input FILE|- --output NEW_PRIVATE_FILE`);
   } else if (command === 'history') {
     historyArguments();
   } else if (command === 'reports' && args.length === 0) {
@@ -709,12 +709,14 @@ try {
       case 'api-keys': result = await client.apiKeys(args[1]); break;
       case 'card-usage': { const flag = (name: string) => { const at = args.indexOf(name); return at < 0 ? undefined : args[at + 1]; };
         result = await client.cardUsage({ month: flag('--month'), cursor: flag('--cursor') }); break; }
-      case 'create-api-key': {
-        const input = managementOperationSchemas.create_api_key.parse(await jsonInput(args.slice(0, -2)));
+      // A backend key is saved the same way: the secret goes to a new private file, never to the terminal.
+      case 'create-api-key': case 'create-backend-key': {
+        const raw = await jsonInput(args.slice(0, -2));
+        const input = command === 'create-api-key' ? managementOperationSchemas.create_api_key.parse(raw) : managementOperationSchemas.create_backend_key.parse(raw);
         const file = await open(args.at(-1)!, 'wx', 0o600);
         let recoveryState: 'unknown' | 'secret_unavailable' = 'unknown';
         try {
-          const issued = await client.createApiKey(input);
+          const issued = 'targetCardId' in input ? await client.createApiKey(input) : await client.createBackendKey(input);
           if (!issued.token) {
             recoveryState = 'secret_unavailable';
             throw new Error("The key already exists, but its secret was not returned. Inspect or revoke it before creating a replacement.");
