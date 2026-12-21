@@ -5,9 +5,10 @@
  */
 export type RecordCheck =
   | { path: readonly string[]; kind: "email" | "text" }
-  | { path: readonly string[]; equals: string | null };
+  | { path: readonly string[]; equals: string | boolean | null };
 export type RecordOutputContract = {
   toolIds: readonly string[]; hit: Extract<RecordCheck, { kind: string }>;
+  hitRequires?: readonly Extract<RecordCheck, { equals: unknown }>[];
   misses: readonly Extract<RecordCheck, { equals: unknown }>[]; sourceUrl: string;
 };
 
@@ -25,6 +26,11 @@ export const emailPattern = "^[^@\\s]+@[^@\\s]+$";
 /** Text a provider puts in the answer field to say "nothing". A hit rule and the hit-rate figures read the same list (call-first.ts). */
 export const missPlaceholders = ["n/a", "", "null", "none", "-", "no-results-found", "not found"] as const;
 export const recordOutputContracts: readonly RecordOutputContract[] = [
+  // A contact address alone is insufficient: the finder must explicitly verify it.
+  { toolIds: catalogToolIds("getprospect", "getprospect#find-email"), hit: { path: ["data", "email"], kind: "email" },
+    hitRequires: [{ path: ["success"], equals: true }, { path: ["data", "status"], equals: "valid" }],
+    misses: [{ path: ["data", "status"], equals: "not_found" }],
+    sourceUrl: "https://getprospect.com/api-docs" },
   { toolIds: catalogToolIds("trykitt", "trykitt.people.email.find"), hit: { path: ["email"], kind: "email" },
     misses: [{ path: ["email"], equals: "no-results-found" }], sourceUrl: "https://trykitt.ai/pricing" },
   // The routed email finder wraps its served provider's answer in `output`.
@@ -63,5 +69,6 @@ export function recordOutcome(toolId: string, state: string, result: unknown): "
   if (contract.hit.kind === "email" && typeof value === "string"
     && (missPlaceholders as readonly string[]).includes(value.trim().toLowerCase())) return "empty";
   if (state !== "succeeded" || at(result, ["error"]) !== undefined) return undefined;
+  if (contract.hitRequires?.some(check => at(result, check.path) !== check.equals)) return undefined;
   return typeof value === "string" && (contract.hit.kind === "email" ? email.test(value) : value.length > 0) ? "complete" : undefined;
 }
