@@ -271,10 +271,14 @@ export class ToolClient {
     return z.object({ id: z.uuid(), token: z.string().nullable(), created: z.boolean() })
       .parse(await this.call("create_backend_key", managementOperationSchemas.create_backend_key.parse(input)));
   }
-  /** Spend and calls for each card this connection created, for one UTC month (default this month). Bill each customer from it. */
+  /**
+   * Spend and calls for each card this connection created, for one UTC month (default this month). Bill each customer from
+   * it. The first page's `total` covers every card of the month (older servers omit it).
+   */
   async cardUsage(input: z.input<typeof managementOperationSchemas.card_usage> = {}) {
     const micros = z.string().regex(/^\d+$/);
-    return z.object({ month: z.string(), cursor: z.uuid().optional(), items: z.array(z.object({
+    return z.object({ month: z.string(), cursor: z.uuid().optional(),
+      total: z.object({ clients: z.number().int(), calls: z.number().int(), spentMicros: micros, heldMicros: micros }).optional(), items: z.array(z.object({
       id: z.uuid(), name: z.string(), status: z.string(), walletId: z.uuid(), createdAt: z.string(), limitMicros: micros,
       spentMicros: micros, heldMicros: micros, calls: z.number().int(), toolIds: z.array(z.string()), blockedToolIds: z.array(z.string()),
     })) }).parse(await this.call("card_usage", managementOperationSchemas.card_usage.parse(input)));

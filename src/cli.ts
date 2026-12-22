@@ -146,10 +146,11 @@ function validateArguments() {
     const flags = new Map<string, string>();
     for (let index = 0; index < args.length; index += 2) {
       const flag = args[index], value = args[index + 1];
-      if ((flag !== '--month' && flag !== '--cursor') || !value || flags.has(flag)) throw new Error('Use o11 card-usage [--month YYYY-MM] [--cursor CURSOR]');
+      if (!flag || !['--month', '--cursor', '--limit'].includes(flag) || !value || flags.has(flag)) throw new Error('Use o11 card-usage [--month YYYY-MM] [--limit 1-1000] [--cursor CURSOR]');
       flags.set(flag, value);
     }
-    managementOperationSchemas.card_usage.parse({ month: flags.get('--month'), cursor: flags.get('--cursor') });
+    managementOperationSchemas.card_usage.parse({ month: flags.get('--month'), cursor: flags.get('--cursor'),
+      limit: flags.has('--limit') ? Number(flags.get('--limit')) : undefined });
   } else if (command === 'cards' || command === 'api-keys') {
     if (args.length && (args.length !== 2 || args[0] !== '--cursor' || !args[1])) throw new Error(`Use o11 ${command} [--cursor CURSOR]`);
   } else if (command === 'report-status') {
@@ -708,7 +709,8 @@ try {
         result = await client.updateCard(managementOperationSchemas.update_card.parse(withCardBlocks(await jsonInput(rest), blocked))); break; }
       case 'api-keys': result = await client.apiKeys(args[1]); break;
       case 'card-usage': { const flag = (name: string) => { const at = args.indexOf(name); return at < 0 ? undefined : args[at + 1]; };
-        result = await client.cardUsage({ month: flag('--month'), cursor: flag('--cursor') }); break; }
+        result = await client.cardUsage({ month: flag('--month'), cursor: flag('--cursor'),
+          limit: args.includes('--limit') ? Number(flag('--limit')) : undefined }); break; }
       // A backend key is saved the same way: the secret goes to a new private file, never to the terminal.
       case 'create-api-key': case 'create-backend-key': {
         const raw = await jsonInput(args.slice(0, -2));
