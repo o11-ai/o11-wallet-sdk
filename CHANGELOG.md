@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.117
+
+- Clearer type comments. No behavior change.
+
 ## 0.1.116
 
 - Reports you read back can say when and on which tool a request was refused, and give each reported call's time and listed price.

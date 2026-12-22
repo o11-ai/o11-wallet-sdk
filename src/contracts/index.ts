@@ -184,8 +184,8 @@ export interface ToolDefinition {
   /** What the input pre-flight changed in this request before it was sent (./input-preflight). */
   inputAdjustments?: InputAdjustment[];
   /**
-   * Declared outcome rules (the engine's `output.outcomes` shape) for a tool that does not run through the engine,
-   * such as a gateway route: copied from the supplier's own reviewed rules, read where the call settles.
+   * Declared outcome rules (the engine's `output.outcomes` shape) for a tool that does not run through the engine:
+   * copied from the supplier's own reviewed rules, read where the call settles.
    */
   outcomes?: Record<string, unknown>[];
   creditRatesMicros?: Record<string, string>;
