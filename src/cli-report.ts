@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { noReportDescription as noDescription, placeholderReason } from './contracts/report-hint.js';
 import { createReportSchema, type CreateReport, type ReportClient } from './contracts/reports.js';
 import { credentialDirectory, readConfig, profileTokenProvider, type ToolConfig } from './config.js';
 import { ToolClient, ToolClientError } from './client.js';
@@ -18,7 +19,6 @@ import { noteReportOutcome } from './cli-report-telemetry.js';
 export { ReportSubmissionError } from './cli-report-errors.js';
 export { reportArguments } from './cli-report-arguments.js';
 
-const noDescription = 'Reported without a description.';
 /** The longest text whose redacted form still fits a report's reason. */
 function fitReason(text: string) {
   let fitted = text.trim().slice(0, 4000);
@@ -35,7 +35,8 @@ async function simpleRequest(parsed: SimpleReport, readPiped: () => Promise<stri
     else if (info.size > 16_000) notes.push('ignored --note: use a file of at most 4,000 characters');
     else note = await readFile(parsed.noteFile, 'utf8').catch(() => { notes.push('ignored --note: that file could not be read'); return ''; });
   }
-  const typed = parsed.reason.trim() || await readPiped() || parsed.spare?.trim() || '';
+  // `o11 report "what went wrong" --invocation ID` is printed after a failed call, and agents run it as printed.
+  const typed = (placeholderReason(parsed.reason) ? '' : parsed.reason.trim()) || await readPiped() || parsed.spare?.trim() || '';
   const whole = typed + (note.trim() ? (typed ? '\n\n' : '') + note : '');
   const reason = redact(fitReason(whole)).trim() ? fitReason(whole) : noDescription;
   if (reason !== noDescription && reason.length < whole.trim().length) notes.push('the text was cut to 4,000 characters');

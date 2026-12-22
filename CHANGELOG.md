@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.114
+
+- `o11 connections` says how to add a connected account to a card when the card has none, instead of printing only an empty list.
+- `o11 report` no longer files the example text from a failed call's hint as your description.
+
 ## 0.1.111
 
 - `o11 create-backend-key` saves a backend key for your own product's server to a new private file, as `create-api-key` does for card keys.

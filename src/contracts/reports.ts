@@ -68,7 +68,13 @@ export const reportInvocationSchema = z.object({ id: z.uuid(), shortId: invocati
   error: z.string().max(1000).nullable().optional(), upstreamStatus: z.string().regex(/^\d{3}$/).optional() });
 export const reportRequestSchema = z.object({ requestId: z.uuid(), operation: z.string(), outcome: z.string().optional(),
   errorCode: z.string().optional(), runId: z.uuid().optional(), callId: z.uuid().optional() });
-export const reportEvidenceSchema = z.object({ discoverQueries: z.array(z.string()), requestIds: z.array(z.uuid()),
+/**
+ * What o11 counted before it filed a report itself: typed values, so staff see one item per cause (`report.groups`), and
+ * `providerReason`, the provider's own scrubbed words for a 4xx, which is never grouped by.
+ */
+export const reportCauseSchema = z.object({ operation: z.string(), code: z.string(), reason: z.string().optional(),
+  toolId: z.string().optional(), upstreamStatus: z.string().regex(/^\d{3}$/).optional(), providerReason: z.string().max(200).optional() });
+export const reportEvidenceSchema = z.object({ cause: reportCauseSchema.optional(), discoverQueries: z.array(z.string()), requestIds: z.array(z.uuid()),
   searchIds: z.array(z.uuid()), toolIds: z.array(z.string()), invocations: z.array(reportInvocationSchema),
   runs: z.array(z.object({ runId: z.uuid(), attachedCount: z.number().int().nonnegative().max(20),
     truncated: z.boolean() })).default([]),
@@ -105,7 +111,19 @@ export const reportAdminUpdateSchema = z.strictObject({ action: z.literal('repor
   .refine(value => !['resolved', 'dismissed'].includes(value.status) || !!value.publicResolution && !!value.outcome && value.outcome !== 'none',
     { message: 'A closed report needs a public explanation and outcome.', path: ['publicResolution'] });
 export const reportAdminGetSchema = getReportSchema.extend({ action: z.literal('report.get') });
-export const reportAdminInputSchema = z.discriminatedUnion('action', [reportAdminListSchema,
+export const reportGroupings = ['cause', 'tool', 'code'] as const;
+/** Staff only. `cause` is one refusal or provider status on one tool; `tool` and `code` are wider. */
+export const reportAdminGroupsSchema = z.strictObject({ action: z.literal('report.groups'), by: z.enum(reportGroupings).default('cause'),
+  status: listReportsSchema.shape.status, kind: listReportsSchema.shape.kind, search: z.string().trim().max(200).default(''),
+  limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).max(100_000).default(0) });
+export const reportGroupPageSchema = z.object({ total: z.number().int().nonnegative(), reports: z.number().int().nonnegative(),
+  items: z.array(z.object({ automatic: z.boolean(), code: z.string().nullable(), upstreamStatus: z.string().nullable(), toolId: z.string().nullable(),
+    count: z.number().int().positive(), workspaces: z.number().int().positive(), firstAt: z.iso.datetime(), lastAt: z.iso.datetime(),
+    latestReason: z.string(),
+    /** The newest reports in the group, at most 100, with what an update needs. */
+    reports: z.array(z.object({ id: z.uuid(), revision: z.number().int().positive(), status: reportStatusSchema,
+      organizationId: z.string(), workspaceName: z.string().nullable() })) })) });
+export const reportAdminInputSchema = z.discriminatedUnion('action', [reportAdminListSchema, reportAdminGroupsSchema,
   reportAdminGetSchema, reportAdminUpdateSchema]);
 export const reportOperationSchemas = { create_report: createReportSchema, get_report: getReportSchema,
   list_reports: listReportsSchema, add_report_info: addReportInfoSchema };

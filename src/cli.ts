@@ -33,7 +33,7 @@ import { presentLargeResult } from './cli-result-file.js';
 import { commandHelp, commandSynopsis, compactInspection, inspectArguments, isWalletCommand, unknownCommand } from './cli-help.js';
 import { executeQuote, quoteArguments } from './cli-call.js';
 import { resourceArguments, resourceCommand } from './cli-resources.js';
-import { accountsArguments, connectionsArguments, runAccounts } from './cli-wallet.js';
+import { accountsArguments, connectionsArguments, noConnectionsHint, runAccounts } from './cli-wallet.js';
 import { teamArguments } from './cli-team.js';
 import { executeTopUp, topUpArguments } from './cli-topup.js';
 import { activeKeyProfile, keyArguments, manageKeys, selectDefaultCredentials, forgetKeyLabel } from './cli-keys.js';
@@ -761,7 +761,11 @@ try {
       case 'report-status': result = await client.report(required(0), { historyCursor: args[2] }); break;
       case 'reports': result = await client.reports(reportOperationSchemas.list_reports.parse(args.length ? await jsonInput() : {})); break;
       case 'report-info': result = await client.addReportInfo(reportOperationSchemas.add_report_info.parse(await jsonInput())); break;
-      case 'connections': result = await client.connections(connectionsArguments(args)); break;
+      case 'connections': {
+        const provider = connectionsArguments(args), connections = await client.connections(provider);
+        if (!connections.length) console.error(noConnectionsHint(profileCli(), provider));
+        result = connections; break;
+      }
       case 'accounts': result = await runAccounts(client, args, line => console.error(line)); break;
       case 'billing': { const billing = billingArguments(args); result = await client.billingOperation(billing.operation, billing.input); break; }
       case 'team': { const team = teamArguments(args); result = await client.teamOperation(team.operation, team.input); break; }

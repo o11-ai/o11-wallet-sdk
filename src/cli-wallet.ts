@@ -72,6 +72,11 @@ export function connectionsArguments(args: string[]) {
   return provider;
 }
 
+/** An account connected on the Accounts page is on no card until someone adds it, so an empty list is not "not connected". */
+export function noConnectionsHint(cli: string, provider?: string) {
+  return `No provider account is on this card. One connected in the wallet still has to be added to the card: run ${cli} accounts connect ${provider ?? 'PROVIDER'}, which finds it and gives the link.`;
+}
+
 const accountsUsage = 'Use o11 accounts connect PROVIDER [--scope personal|team] [--permission ID] [--task TEXT] [--credentials FILE|-] [--wait], '
   + 'o11 accounts status REQUEST_ID [--wait], o11 accounts update ACCOUNT_ID [--resource ID] [--scope personal|team] [--add-card ID] [--remove-card ID], '
   + 'o11 accounts reconnect ACCOUNT_ID [--permission ID] [--task TEXT] [--credentials FILE|-] [--wait], o11 accounts check ACCOUNT_ID, '

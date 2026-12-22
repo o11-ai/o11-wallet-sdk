@@ -3,6 +3,12 @@
  * answer and the reports o11 files itself, so all three agree. A leaf module: no imports.
  */
 
+const reportPlaceholder = 'what went wrong';
+/** The printed command or example was sent as it is, its placeholder never replaced: the report says nothing yet. */
+export const placeholderReason = (text: string) => text.trim().replace(/^[<"']+|[>"'.]+$/g, '').toLowerCase() === reportPlaceholder;
+/** What a report with no words of its own says. */
+export const noReportDescription = 'Reported without a description.';
+
 /** Failures that already carry their own fix: a permission or account refusal the person or agent clears. */
 export const ownFixStages: readonly string[] = ['dispatch-authorization', 'routing-credential', 'credentials'];
 

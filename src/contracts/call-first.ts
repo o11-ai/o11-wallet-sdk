@@ -54,7 +54,9 @@ export const hitConditionSchema = z.strictObject({
 export type HitCondition = z.infer<typeof hitConditionSchema>;
 
 /** A path alone means "this field has a value". A list means every condition must hold. */
-export const hitRuleSchema = z.union([hitPathSchema, hitConditionSchema, z.array(z.union([hitPathSchema, hitConditionSchema])).min(1).max(10)]);
+const hitRuleShape = "Send a field path such as \"data.email\", a condition such as {\"path\":\"data.email\",\"contains\":\"@\"} (path, equals, in, contains, minItems, exists), or a list of 1 to 10 of them.";
+export const hitRuleSchema = z.union([hitPathSchema, hitConditionSchema,
+  z.array(z.union([hitPathSchema, hitConditionSchema], { error: hitRuleShape })).min(1).max(10)], { error: hitRuleShape });
 export type HitRule = z.infer<typeof hitRuleSchema>;
 
 /** Text providers put in the answer field to say "nothing" (compared trimmed, in lower case). They count as empty. */
