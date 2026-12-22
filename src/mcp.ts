@@ -11,7 +11,7 @@ import { readConfig, profileTokenProvider } from './config.js';
 import { AccessEndedError, CredentialSourceError, NotLoggedInError } from './login-errors.js';
 import { TokenNotRenewableError } from './token-provider.js';
 import { ToolClientError } from './client-errors.js';
-import { networkErrorCode } from './login-failure-details.js';
+import { networkErrorCode } from './network-error.js';
 import { compactToolCallResult } from './cli-result-file.js';
 import { z } from 'zod';
 import { version } from '../package.json';

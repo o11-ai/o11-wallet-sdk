@@ -120,6 +120,8 @@ export interface VideoRemote {
   create(input: { title: string; format: VideoFormat; templateSlug: string | null }): Promise<RemoteVideoDetail>;
   /** A partial change. `brief` replaces the whole brief, so callers merge into the current one first. */
   update(id: string, patch: { title?: string; templateSlug?: string | null; brief?: Record<string, unknown> }): Promise<RemoteVideoDetail>;
+  /** Takes the video off the team's list. Absent on wallet CLIs older than this. */
+  archive?(id: string): Promise<void>;
   /** Files upload in the order given; the first video is the main cut. */
   startVersion(videoId: string, input: { files: VideoFileInput[]; changeNote?: string }): Promise<{
     id: string; number: number; partBytes: number; files: { id: string; role: VideoFileRole; parts: number }[];

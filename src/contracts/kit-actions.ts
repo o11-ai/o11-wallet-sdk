@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { KIT_OBJECT_LIMITS, kitObjectHashSchema } from "./kit-objects.js";
-import { KIT_INSTALL_SCOPES, KIT_UPDATE_POLICIES, kitCreateInput, kitFileInput, kitLineInput, kitSlugInput, kitWebsiteInput } from "./kits.js";
+import { playbookIdSchema } from "./playbooks.js";
+import { KIT_INSTALL_SCOPES, KIT_UPDATE_POLICIES, kitCreateInput, kitFileInput, kitLineInput, kitSettingsInput, kitSlugInput, kitWebsiteInput } from "./kits.js";
 
 /** A kit by name ("acme-seo") or by any link to it: o11.ai/kits/acme-seo, its skill.md, or the wallet's kit page. */
 export const kitRefSchema = z.string().trim().min(1).max(300);
@@ -50,6 +51,20 @@ export const KIT_ACTIONS = {
     summary: "How an added kit takes new releases: auto, ask, or pinned to a release (default: the current one). Needs Manage settings.",
   },
   update: { write: true, input: kit, summary: "Move a kit set to ask to its new live release. Needs Manage settings." },
+  options: { write: false, input: kit, summary: "The settings an added kit declares, with the team's values and yours." },
+  configure: {
+    write: true,
+    input: z.object({ kit: kitRefSchema, scope: z.enum(KIT_INSTALL_SCOPES).optional(),
+      options: kitSettingsInput.refine((value) => Object.keys(value).length > 0, "Name at least one setting") }).strict(),
+    summary: "Save an added kit's settings, for the team (owners and admins) or just for you (scope me, the default). null clears one. Needs Manage settings.",
+  },
+  runs: {
+    write: false,
+    // Reads arrive as query text from the CLI and as JSON from MCP.
+    input: z.object({ playbook: playbookIdSchema.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).strict(),
+    summary: "The team's past kit runs, newest first: who ran each, when, its summary and counts.",
+  },
+  results: { write: false, input: none, summary: "Sent, replied and meetings for each version of the team's message templates, from what runs reported." },
   seller: { write: false, input: none, summary: "The kits you can edit (your own and, for owners and admins, the team's) with where each stands, and the workspace's publisher profile." },
   profile: {
     write: true,

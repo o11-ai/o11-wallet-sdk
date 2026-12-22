@@ -6,6 +6,7 @@ import {
 import {
   videoDetailSchema, videoListSchema, videoUploadPartSchema, videoVersionStartedSchema,
 } from './contracts/ostack-videos.js';
+import { DryRunStop } from './dry-run.js';
 import { profileTokenProvider, readConfig } from './config.js';
 import { walletOrigin } from './access-tokens.js';
 import { version } from '../package.json';
@@ -48,7 +49,7 @@ export function failure(status: number, body: unknown): OstackError {
  * Requests to the wallet with the signed-in key. Reads the saved login lazily, so commands that never touch the team
  * (help, init, skills) work before signing in. OAuth logins refresh once on a 401, like every wallet call.
  */
-export function walletRequester(profile: string | undefined) {
+export function walletRequester(profile: string | undefined, dryRun = false) {
   let config: Awaited<ReturnType<typeof readConfig>> | undefined;
   const load = async () => {
     if (config) return config;
@@ -61,6 +62,7 @@ export function walletRequester(profile: string | undefined) {
   };
   // JSON bodies, or raw bytes for one part of a video upload, which gets longer to arrive.
   const request = async (method: Method, path: string, body?: unknown): Promise<unknown> => {
+    if (dryRun && method !== 'GET') throw new OstackError('dry_run', 'Dry run: nothing was sent.', { ...new DryRunStop(`${method} ${path}`, body ?? {}).preview });
     const saved = await load();
     const tokens = profileTokenProvider(profile, saved);
     let token = await tokens.getAccessToken();
@@ -91,12 +93,12 @@ export function walletRequester(profile: string | undefined) {
     if (!response.ok) throw failure(response.status, parsed);
     return parsed;
   };
-  return { request, origin: () => (config ? walletOrigin(config.baseUrl) : 'unknown') };
+  return { dryRun, request, origin: () => (config ? walletOrigin(config.baseUrl) : 'unknown') };
 }
 
 /** The team's setup through the signed-in wallet key (walletRequester). */
-export function walletRemote(profile: string | undefined): PlaybookRemote {
-  const { request, origin } = walletRequester(profile);
+export function walletRemote(profile: string | undefined, dryRun = false): PlaybookRemote {
+  const { request, origin } = walletRequester(profile, dryRun);
   return {
     cliVersion: version,
     get origin() {
@@ -159,6 +161,9 @@ function videoRemote(request: (method: Method, path: string, body?: unknown) => 
     async update(videoId, patch) {
       return videoDetailSchema.parse(await request('PATCH', `/v1/ostack/videos/${id(videoId)}`, patch));
     },
+    async archive(videoId) {
+      await request('DELETE', `/v1/ostack/videos/${id(videoId)}`);
+    },
     async startVersion(videoId, input) {
       return videoVersionStartedSchema.parse(await request('POST', `/v1/ostack/videos/${id(videoId)}/versions`, input));
     },
@@ -174,12 +179,21 @@ function videoRemote(request: (method: Method, path: string, body?: unknown) => 
   };
 }
 
+/** Commands whose only effect is a change in the wallet, so --dry-run can show it. Others write files on this computer. */
+const dryRunCommands = new Set(['files write', 'files delete', 'settings set', 'settings unset', 'setup answer', 'setup reset',
+  'schedule set', 'schedule on', 'schedule off', 'launch-videos create', 'launch-videos update', 'launch-videos archive']);
+
 /** `o11 ostack ...`: ostack's own commands, with the team's playbook setup read through this login. */
 /** `onFailure` hears the stable code of a failed command (OstackError.code, or internal_error). */
-export async function ostackCommand(args: string[], profile: string | undefined, onFailure?: (code: string) => void): Promise<number> {
+export async function ostackCommand(args: string[], profile: string | undefined, onFailure?: (code: string) => void, dryRun = false): Promise<number> {
   const { isKitCommand, kitCommand, KIT_COMMAND_HELP } = await import('./cli-kit-actions.js');
-  if (isKitCommand(args)) return kitCommand(args, walletRequester(profile), onFailure);
-  const code = await runOstack(args, walletRemote(profile), onFailure);
+  if (isKitCommand(args)) return kitCommand(args, walletRequester(profile, dryRun), onFailure);
+  if (dryRun && !dryRunCommands.has(args.slice(0, 2).join(' '))) {
+    process.stderr.write(`${JSON.stringify({ error: { code: 'unknown_flag', message: `o11 kit ${args.slice(0, 2).join(' ')} does not take --dry-run. Nothing was changed.`, details: { commands: [...dryRunCommands] } } }, null, 2)}\n`);
+    onFailure?.('unknown_flag');
+    return 1;
+  }
+  const code = await runOstack(args, walletRemote(profile, dryRun), onFailure);
   // `o11 kit help` lists the kit commands after ostack's own.
   if (args.length === 0 || (args.length === 1 && args[0] === 'help'))
     process.stdout.write(`\nKits: find, add and publish kits (the MCP tool kit_manage runs the same actions)\n${KIT_COMMAND_HELP}\n`);

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.115
+
+- A failed connection is recognized on Bun 1.3.12, which reports it as a plain error. A paid call or top-up whose connection dropped is again treated as possibly sent, status reads retry, and the CLI names the problem and the next step.
+- `--dry-run` on commands that change something prints the request and sends nothing. `call`, `first`, `batch`, `invoke`, `avatar`, `sandbox`, `report` and `feedback` refuse it; use `o11 quote` for a call's price.
+- `o11 items` lists, reads, notes, configures, retries and ends what a card owns. `resources`, `events`, `release`, `retry` and `configure-service` keep working.
+- `o11 links` prints the page for what only the person can do, with the reason and the command that reads the result.
+- `o11 billing lower-allowance` lowers, pauses or closes a shared allowance. It never raises or resumes one.
+- `o11 request-tool` asks o11 to add a tool.
+- `o11 kit options` and `o11 kit configure` read and save an added kit's settings, `o11 kit push --remove` drops binary files from a draft, and `o11 kit launch-videos archive` archives a video.
+- `o11 team agents` also lists agents that hold cards; `pause-agent` and `close-agent --yes` stop one. Resuming or reassigning one stays with a person.
+- `o11 retry-file` saves a call's generated file again when its copy failed, without running or charging the call.
+- `o11 settings picture` picks one of your drawn avatars by number.
+- `o11 kit runs` and `o11 kit results` show the team's past kit runs and the results of each message template.
+
 ## 0.1.114
 
 - `o11 connections` says how to add a connected account to a card when the card has none, instead of printing only an empty list.

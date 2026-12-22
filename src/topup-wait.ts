@@ -1,3 +1,4 @@
+import { connectionFailed } from './network-error.js';
 import type { z } from 'zod';
 import type { topUpStatusSchema } from './contracts/public-api.js';
 import { ToolClientError, TopUpRequestError } from './client-errors.js';
@@ -56,7 +57,7 @@ export async function waitForTopUp(
         if (error.status === 501 || ![408, 429].includes(error.status) && error.status < 500)
           throw new TopUpRequestError(requestId, error, { reason: 'HTTP_ERROR' });
         retryAfter = error.retryAfterMs ?? 0;
-      } else if (!(error instanceof TypeError) && !(error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))) {
+      } else if (!connectionFailed(error) && !(error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))) {
         throw error;
       }
     }

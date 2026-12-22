@@ -148,6 +148,16 @@ export async function updateCommand(args: Args): Promise<void> {
   print({ id: updated.id, title: updated.title, template: updated.templateSlug, brief: updated.brief, url: `${pageUrl(updated.id)}?tab=brief` });
 }
 
+/** `o11 ostack launch-videos archive <id> --confirm`: takes the video off the team's list, as its page's Archive does. */
+export async function archiveCommand(args: Args): Promise<void> {
+  const id = videoId(args.positionals[1] ?? required(args, "id"));
+  if (args.flags.confirm !== true) throw new OstackError("missing_flag", "Archiving takes the video off the whole team's list. Ask the person first, then add --confirm.");
+  const client = videos();
+  if (!client.archive) throw new OstackError("update_cli", 'This o11 CLI predates archiving videos. Update it: run "o11 update".');
+  await client.archive(id);
+  print({ id, archived: true });
+}
+
 const CONTENT_TYPES: Record<string, string> = {
   ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
   ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".avif": "image/avif",

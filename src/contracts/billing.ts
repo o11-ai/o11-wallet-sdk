@@ -23,7 +23,7 @@ export const billingReadOperations = ["list_wallets", "wallet_members", "billing
 /** Changes that need Manage billing. pay_with_saved_card without it answers with a checkout link instead. */
 export const billingWriteOperations = ["create_wallet", "update_wallet", "move_funds", "set_wallet_access", "set_auto_reload",
   "set_default_payment_method", "remove_payment_method", "pay_with_saved_card", "close_card", "issue_card", "resend_card_invitation",
-  "decide_allowance_request", "set_billing_details", "resend_invoice"] as const;
+  "decide_allowance_request", "lower_allowance", "set_billing_details", "resend_invoice"] as const;
 /** Steps a person finishes from a link; they need no extra permission. */
 export const billingLinkOperations = ["add_payment_method", "request_allowance_increase"] as const;
 export type BillingOperation = typeof billingReadOperations[number] | typeof billingWriteOperations[number] | typeof billingLinkOperations[number];
@@ -61,6 +61,10 @@ export const billingOperationSchemas = {
     expiresAt: z.iso.datetime().optional() }),
   resend_card_invitation: z.strictObject({ id: z.uuid().describe("A card awaiting acceptance.") }),
   decide_allowance_request: z.strictObject({ id: z.uuid().describe("From allowances.pendingRequests."), approve: z.boolean() }),
+  lower_allowance: z.strictObject({ id: z.uuid().describe("From allowances.items."),
+    limitMicros: moneySchema.optional().describe("New limit, USD micros. Never above the current one."),
+    status: z.enum(["paused", "closed"]).optional().describe("paused stops spending until a person resumes it; closed ends it.") })
+    .refine(value => value.limitMicros !== undefined || value.status !== undefined, "Choose a lower limit or a status"),
   add_payment_method: z.strictObject({ walletId }),
   request_allowance_increase: z.strictObject({ amountMicros: positiveMoney.describe("New limit for this card, USD micros.") }),
   billing_details: z.strictObject({ walletId }),
@@ -89,6 +93,7 @@ export const billingOperationDescriptions: Record<keyof typeof billingOperationS
   issue_card: "Issue a card on a wallet to a person by email. They accept it from the email link. Reuse requestId to retry.",
   resend_card_invitation: "Send a card's invitation email again and extend it by 48 hours.",
   decide_allowance_request: "Approve or deny a pending allowance limit request on a wallet you manage.",
+  lower_allowance: "Lower an allowance's limit, pause it or close it, on a wallet you manage. Raising or resuming one answers with a link for the person.",
   add_payment_method: "Get a secure Stripe link where the person saves a card. Send them the url; card details never pass through you.",
   request_allowance_increase: "Ask for a higher limit on this card. Answers with a link for a person who can approve it.",
   billing_details: "Read the workspace's company billing details printed on invoices: legal name, address, tax ID and its check, invoice email.",

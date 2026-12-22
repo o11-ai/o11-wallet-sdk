@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ToolClientError } from "./client-errors.js";
 import { EmailLoginError } from "./email-login.js";
 import { LoginFailedError, LoginPendingError } from "./login-errors.js";
+import { networkErrorCode } from "./network-error.js";
 
 /**
  * What kind of error ended a sign-in, for cli_login_failed: the error's type and its machine codes only (HTTP status,
@@ -13,20 +14,10 @@ export type LoginErrorKind = "login" | "email_login" | "wallet_http" | "login_pe
 
 const oauthCode = /^[a-z][a-z0-9_]{0,39}$/;
 const systemCode = /^[A-Z][A-Z0-9_]{1,39}$/;
-// Bun reports most connection failures as a TypeError with a code; proxy refusals and some TLS failures are plain
-// errors with a code instead (ERR_PROXY_TUNNEL), which used to fall through to "unknown".
-const networkCode = /^(?:ERR_(?:PROXY|TLS|SSL|SOCKET)\w*|ECONN\w+|ENOTFOUND|EAI_\w+|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EPIPE|UNABLE_TO_\w+|CERT_\w+|SELF_SIGNED_\w+|DEPTH_ZERO_\w+|Connection\w+|FailedToOpenSocket)$/;
 const fileCode = /^E(?:ACCES|PERM|NOSPC|ROFS|EXIST|NOENT|ISDIR|NOTDIR|LOOP|MFILE|NFILE|BUSY|DQUOT|NAMETOOLONG|XDEV)$/;
 
 function errorCode(error: unknown) {
   return error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
-}
-
-/** A failed connection's code: Bun's TypeError codes, or a plain error's proxy, TLS or socket code. */
-export function networkErrorCode(error: unknown) {
-  const code = errorCode(error);
-  if (!code || !/^[A-Za-z_]{1,40}$/.test(code)) return undefined;
-  return error instanceof TypeError || networkCode.test(code) ? code : undefined;
 }
 
 export function loginFailureDetails(error: unknown): { error_kind: LoginErrorKind; http_status?: number; oauth_error?: string;

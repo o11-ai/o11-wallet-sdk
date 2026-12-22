@@ -22,6 +22,7 @@ import { browserLogin, keyStdinOptions, manualBrowserLogin } from './browser-log
 import { parseSetupLabels } from './contracts/setup-sample.js';
 import { useIntent } from './cli-telemetry-context.js';
 import { profileKind, startCliTelemetry } from './cli-telemetry.js';
+import { productionWalletOrigin } from './access-tokens.js';
 import { LoginFailedError, NotLoggedInError } from './login-errors.js';
 import { fundingLinks, fundingNextStep } from './cli-funding-links.js';
 import { managementOperationSchemas } from './contracts/agent-permissions.js';
@@ -48,14 +49,20 @@ import { rateArguments, sendRatings } from './cli-rate.js';
 import { reviewArguments, sendReviews } from './cli-review.js';
 import { executePurchase, purchaseArguments, PurchaseRequestError } from './cli-purchases.js';
 import { runSelling, sellingArguments } from './cli-selling.js';
-import { billingArguments } from './cli-billing.js';
+import { billingArguments, billingRetry } from './cli-billing.js';
+import { cliRecoveryCommand } from './cli-result-file.js';
 import { runSettings, settingsArguments } from './cli-settings.js';
+import { itemsArguments, requestToolArguments, retryFileArguments } from './cli-items.js';
+import { browserLinks } from './browser-only.js';
+import { networkErrorCode } from './network-error.js';
+import { dryRunStop, takeDryRun } from './dry-run.js';
 
 let command: string | undefined;
 let args: string[] = [];
 let profile: string | undefined;
 let cardId: string | undefined;
 let jsonOutput = false;
+let dryRun = false;
 let runId: string | undefined;
 // The wallet this command talks to; funding links from errors are printed only when they point at it.
 let walletOrigin: string | undefined;
@@ -165,6 +172,14 @@ function validateArguments() {
     accountsArguments(args);
   } else if (command === 'settings') {
     settingsArguments(args);
+  } else if (command === 'items') {
+    itemsArguments(args);
+  } else if (command === 'retry-file') {
+    retryFileArguments(args);
+  } else if (command === 'request-tool') {
+    requestToolArguments(args);
+  } else if (command === 'links') {
+    browserLinks(productionWalletOrigin, args);
   } else if (command === 'billing') {
     billingArguments(args);
   } else if (command === 'team') {
@@ -507,6 +522,7 @@ try {
   args = [...beforeArgs.filter(value => value !== '-j' && value !== '--json'), ...(delimiterAt < 0 ? [] : args.slice(delimiterAt))];
   if (command === 'wallet') [command, ...args] = args;
   telemetry.command(command, args);
+  ({ args, dryRun } = takeDryRun(command, args));
   // `o11 kit` is the same command as `o11 ostack`, which keeps working for saved prompts and schedules.
   if (command === 'kit') command = 'ostack';
   // `o11 feedback ...` files the same report.
@@ -607,7 +623,7 @@ try {
     if (cardId) throw new Error('Use ostack without --card. Runs use the card your login allows.');
     const { ostackCommand } = await import('./cli-ostack.js');
     // ostack prints its own failure; its stable code is what telemetry keeps.
-    process.exitCode = await ostackCommand(args, profile, code => telemetry.ostackFailed(code));
+    process.exitCode = await ostackCommand(args, profile, code => telemetry.ostackFailed(code), dryRun);
   } else if (command === 'mcp') {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     if (cardId || runId) throw new Error('Use mcp with --profile only; pass cardId and runId in tool arguments.');
@@ -669,7 +685,7 @@ try {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     const config = await readConfig(profile);
     const tokenProvider = profileTokenProvider(profile, config);
-    const client = new ToolClient({ ...config, cardId, runId, tokenProvider });
+    const client = new ToolClient({ ...config, cardId, runId, tokenProvider, dryRun });
     telemetry.profile(profileKind(profile, config)); telemetry.wallet(config.baseUrl); telemetry.run(client.runId);
     walletOrigin = new URL(config.baseUrl).origin;
     // Agents copy nextCommand verbatim; the plain command name works wherever o11 is this CLI.
@@ -715,6 +731,8 @@ try {
       case 'create-api-key': case 'create-backend-key': {
         const raw = await jsonInput(args.slice(0, -2));
         const input = command === 'create-api-key' ? managementOperationSchemas.create_api_key.parse(raw) : managementOperationSchemas.create_backend_key.parse(raw);
+        // Stops at the request, before the private file is made.
+        if (dryRun) await ('targetCardId' in input ? client.createApiKey(input) : client.createBackendKey(input));
         const file = await open(args.at(-1)!, 'wx', 0o600);
         let recoveryState: 'unknown' | 'secret_unavailable' = 'unknown';
         try {
@@ -767,9 +785,19 @@ try {
         result = connections; break;
       }
       case 'accounts': result = await runAccounts(client, args, line => console.error(line)); break;
-      case 'billing': { const billing = billingArguments(args); result = await client.billingOperation(billing.operation, billing.input); break; }
+      case 'billing': {
+        const billing = billingArguments(args);
+        result = await client.billingOperation(billing.operation, billing.input).catch((error: unknown) => {
+          throw billingRetry(error, args, billing.input, retry => cliRecoveryCommand([...(profile ? ['--profile', profile] : []), ...(cardId ? ['--card', cardId] : []), 'billing', ...retry], recoveryInvocation));
+        });
+        break;
+      }
       case 'team': { const team = teamArguments(args); result = await client.teamOperation(team.operation, team.input); break; }
       case 'settings': result = await runSettings(client, args); break;
+      case 'items': { const item = itemsArguments(args); result = await client.itemOperation(item.operation, item.input); break; }
+      case 'retry-file': result = await client.retryFile(retryFileArguments(args)); break;
+      case 'request-tool': result = await client.requestTool(requestToolArguments(args)); break;
+      case 'links': result = browserLinks(walletOrigin, args); break;
       case 'configuration': result = await client.configuration(required(0)); break;
       case 'quote': result = await executeQuote(client, args); break;
       case 'invoke': {
@@ -873,9 +901,11 @@ try {
     if (!sandboxPrinted) print(result, args.includes('--detailed'));
   }
 } catch (error) {
-  telemetry.failed(error); telemetry.loginFailed(error);
+  const stopped = dryRunStop(error);
+  if (!stopped) { telemetry.failed(error); telemetry.loginFailed(error); }
   // Provider and transport errors may contain credentials. Never echo raw bodies.
-  if (error instanceof NotLoggedInError && (command === 'setup' || command === 'doctor')) {
+  if (stopped) print(stopped.preview);
+  else if (error instanceof NotLoggedInError && (command === 'setup' || command === 'doctor')) {
     const { signedOutSetup } = await import('./setup.js');
     const status = signedOutSetup(profileCli(), profile, cardId, args.includes('--verify-mcp'));
     if (jsonOutput) print(status);
@@ -933,16 +963,17 @@ try {
   } else printError(error instanceof ToolClientError
     ? safeHttpError(error)
     : networkErrorMessage(error) ?? (error instanceof Error ? error.message : 'Request failed'));
-  process.exitCode = 1;
+  process.exitCode = stopped ? 0 : 1;
 }
 await installReport;
-// Bun's fetch reports a failed connection as a TypeError with a string code and a timeout as a DOMException; its
+// Bun's fetch reports a failed connection as an error with a string code and a timeout as a DOMException; its
 // wording names fetch() internals, so print the code and the next step instead.
 function networkErrorMessage(error: unknown) {
   if (error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))
     return `The wallet did not answer in time. Run the command again${command === 'purchases' ? '.' : `; ${program} history shows whether a call was submitted.`}`;
-  if (!(error instanceof TypeError) || !('code' in error) || typeof error.code !== 'string') return undefined;
-  const code = /^[A-Za-z_]{1,40}$/.test(error.code) ? ` (${error.code})` : '';
+  const known = networkErrorCode(error);
+  if (!known && !(error instanceof TypeError && 'code' in error && typeof error.code === 'string')) return undefined;
+  const code = known ? ` (${known})` : '';
   return `Could not reach the wallet${code}. Check your connection, then run the command again; ${program} doctor checks access.`;
 }
 function printError(message: string) {
@@ -951,6 +982,7 @@ function printError(message: string) {
 function redactError(message: string) {
   const key = process.env.O11_API_KEY;
   const redacted = key ? message.replaceAll(key, '[redacted]') : message;
-  return redacted.replace(/o11_[A-Za-z0-9_-]+/g, '[redacted]');
+  // A key is far longer than a name such as o11_growth, which a printed command must keep.
+  return redacted.replace(/o11_[A-Za-z0-9_-]{16,}/g, '[redacted]');
 }
 

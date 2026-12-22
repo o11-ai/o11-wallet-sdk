@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { settingsOperationSchemas, type SettingsOperation } from './contracts/settings.js';
 
-export const settingsUsage = 'Use o11 settings [security | oauth-apps [PROVIDER]] | name NAME | username NAME | email TOPIC on|off | '
+export const settingsUsage = 'Use o11 settings [security | oauth-apps [PROVIDER]] | name NAME | picture NUMBER | username NAME | email TOPIC on|off | '
   + 'balance-alert on|off --threshold MICROS [--wallet ID] | tool TOOL_ID on|off | tool TOOL_ID --defaults FILE|- | '
   + 'delivery NAME --details FILE|- [--id ID] [--wallet ID] | appeal RESTRICTION_ID MESSAGE | developer on|off | developer-everyone on|off';
 
@@ -40,6 +40,7 @@ export function settingsArguments(args: string[]): SettingsCommand {
     case 'security': none(); return check('security_links', {});
     case 'oauth-apps': if (rest.length > 1) throw new Error(settingsUsage); return check('oauth_apps', rest[0] ? { provider: rest[0] } : {});
     case 'name': if (!rest.length) throw new Error(settingsUsage); return check('update_profile', { name: rest.join(' ') });
+    case 'picture': if (rest.length !== 1 || !/^\d{1,4}$/.test(rest[0]!)) throw new Error(settingsUsage); return check('update_profile', { picture: Number(rest[0]) });
     case 'username': if (rest.length !== 1) throw new Error(settingsUsage); return check('update_profile', { username: rest[0] });
     case 'email': if (rest.length !== 2) throw new Error(settingsUsage); return check('update_notifications', { topics: { [rest[0]!]: onOff(rest[1]) } });
     case 'balance-alert': {

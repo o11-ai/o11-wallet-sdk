@@ -48,19 +48,21 @@ export const teamOperationSchemas = {
   remove_member: z.strictObject({ memberId }),
   revoke_agent_connection: z.strictObject({ connectionId }),
   lower_agent_permissions: z.strictObject({ connectionId: connectionId.optional(), turnOff: permissionList }),
+  // Only stops one: resuming, reopening and reassigning give access back, so a person does them on the web.
+  stop_card_agent: z.strictObject({ id: z.uuid(), close: z.boolean().optional() }),
 };
 export type TeamOperation = keyof typeof teamOperationSchemas;
 /** Operations that only read. */
 export const teamReadOperations = new Set<TeamOperation>(["list_members", "list_join_requests", "get_workspace", "list_agent_connections", "request_permissions"]);
 /** Changes that remove access or stop work. */
-export const teamDestructiveOperations = new Set<TeamOperation>(["set_member_role", "remove_member", "revoke_agent_connection", "lower_agent_permissions"]);
+export const teamDestructiveOperations = new Set<TeamOperation>(["set_member_role", "remove_member", "revoke_agent_connection", "lower_agent_permissions", "stop_card_agent"]);
 
 const needs = "Needs Manage team and an owner or admin role.";
 export const teamOperationDescriptions: Record<TeamOperation, string> = {
   list_members: "Workspace members with roles, and pending invitations.",
   list_join_requests: "Pending requests to join the workspace. Owners and admins only.",
   get_workspace: "This workspace: name, id, your role and, for owners and admins, its domain access rules.",
-  list_agent_connections: "Agent connections in this workspace you can see, without secrets. Follow cursor.",
+  list_agent_connections: "Agent connections in this workspace you can see, without secrets, and on the first page cardAgents: agents that hold spending cards, with status. Follow cursor.",
   request_permissions: "Ask the person for more permissions for this connection. Returns a link they open to approve; nothing changes until they do.",
   invite_member: `Email an invitation; the invitee accepts from the email. Only an owner invites owners. ${needs}`,
   cancel_invitation: `Cancel a pending invitation. ${needs}`,
@@ -70,4 +72,5 @@ export const teamOperationDescriptions: Record<TeamOperation, string> = {
   remove_member: `Remove a member: their cards pause and their agent connections end. Only when asked. ${needs}`,
   revoke_agent_connection: "End an agent connection and its keys. Only when asked. Any connection but this one needs Manage team.",
   lower_agent_permissions: "Turn off permissions of an agent connection. Any connection but this one needs Manage team. Raising them is request_permissions.",
+  stop_card_agent: "Pause an agent from cardAgents (list_agent_connections), or close it with close true (owners and admins); its cards stop working. Only when asked. A person resumes or reassigns it in o11. Needs Manage team.",
 };

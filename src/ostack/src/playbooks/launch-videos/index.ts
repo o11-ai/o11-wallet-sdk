@@ -2,7 +2,7 @@ import type { PlaybookCode } from "../types.js";
 import { downloadCommand } from "./download.js";
 import { checkCommand, newCommand } from "./starters.js";
 import { TRENDING_HELP, trendingCommand } from "./trending.js";
-import { createCommand, templateCommand, templatesCommand, updateCommand, uploadCommand, videoCommand, videosCommand } from "./videos.js";
+import { archiveCommand, createCommand, templateCommand, templatesCommand, updateCommand, uploadCommand, videoCommand, videosCommand } from "./videos.js";
 
 const HELP = `  new <name> --format irl|reel|product-demo|ugc [--dir <path>]
                                                start a video folder from the renderer kit (default: videos/<name> here)
@@ -20,6 +20,7 @@ const HELP = `  new <name> --format irl|reel|product-demo|ugc [--dir <path>]
          [--length <seconds>] [--aspect 16:9|9:16|4:5|1:1] [--part <name>=<text>]
                                                rename it, switch its template, or fill in its brief (fields merge; an
                                                empty value clears one; --part sets a part this kind of video adds)
+  archive <id> --confirm                       take a video off the team's list
   upload <video-id> <cut> [<same cut in another shape>...] [--preview <file>] [--poster <file>] [--note <text>]
                                                upload a finished cut as the next version, the first cut playing on its
                                                page; ffmpeg makes the preview loop and poster when they are not given
@@ -42,7 +43,7 @@ export const launchVideos: PlaybookCode = {
   commands: {
     new: newCommand, check: checkCommand,
     templates: templatesCommand, template: templateCommand,
-    videos: videosCommand, video: videoCommand, projects: videosCommand, project: videoCommand, create: createCommand, update: updateCommand, upload: uploadCommand,
+    videos: videosCommand, video: videoCommand, projects: videosCommand, project: videoCommand, create: createCommand, update: updateCommand, archive: archiveCommand, upload: uploadCommand,
     trending: trendingCommand,
     download: downloadCommand,
   },

@@ -32,7 +32,9 @@ const switches = new Set(['--all', '--confirm', '--draft']);
 /** Flags that take JSON. delete --offer is an offer ID, so only these actions read them. */
 const jsonFlags: Partial<Record<Action, readonly string[]>> = { update: ['--setup', '--offer'], test: ['--order', '--delivery'], order: ['--change'] };
 
-export const sellingHelp = `${Object.values(actions).map(action => `  ${action.usage}`).join('\n')}
+export const sellingHelp = `  Products, orders and payouts for an agent that already uses this wallet. To list an API, or to do everything a
+  seller can from one CLI, use o11-provider: https://docs.o11.ai/providers/#cli-commands
+${Object.values(actions).map(action => `  ${action.usage}`).join('\n')}
   Needs Manage selling on this connection, and a workspace owner or admin. show prints setupVersion, draftHash and
   each offer's version: pass one as --seen so nothing overwrites a newer change, and draftHash to submit.
   update changes one thing: profile flags, --setup (saved as a draft), one --offer, or --price-list.

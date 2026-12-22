@@ -6,11 +6,12 @@ import { retryAfterMilliseconds } from "./invocation-wait.js";
 import { TokenNotRenewableError, type AccessTokenProvider } from "./token-provider.js";
 import { cliVersionHeader } from "./contracts/cli-version.js";
 import { version as sdkVersion } from "../package.json";
+import { connectionFailed } from "./network-error.js";
 import { taskHeaders, telemetryHeaders } from "./cli-telemetry-context.js";
 
 /** The request may or may not have reached the wallet: the connection failed or this client's own deadline ended. */
 export function lostSubmission(error: unknown) {
-  return error instanceof TypeError || error instanceof DOMException && ["AbortError", "TimeoutError"].includes(error.name);
+  return connectionFailed(error) || error instanceof DOMException && ["AbortError", "TimeoutError"].includes(error.name);
 }
 
 export type StreamedCallContext = {

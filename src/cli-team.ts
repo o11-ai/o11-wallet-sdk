@@ -2,7 +2,8 @@ import { teamOperationSchemas, type TeamOperation } from "./contracts/team.js";
 
 export const teamUsage = 'Use o11 team members | workspace | join-requests | agents [--cursor CURSOR] | request PERMISSION... | '
   + 'invite EMAIL [--role member|admin|owner] | cancel-invite ID | rename NAME | approve REQUEST_ID | deny REQUEST_ID | '
-  + 'role MEMBER_ID member|admin|owner | remove MEMBER_ID | revoke-agent CONNECTION_ID | lower-agent [CONNECTION_ID] --off PERMISSION...';
+  + 'role MEMBER_ID member|admin|owner | remove MEMBER_ID | revoke-agent CONNECTION_ID | lower-agent [CONNECTION_ID] --off PERMISSION... | '
+  + 'pause-agent AGENT_ID | close-agent AGENT_ID --yes';
 
 type TeamCommand = { operation: TeamOperation; input: Record<string, unknown> };
 const reads: Record<string, TeamOperation> = { members: "list_members", workspace: "get_workspace", "join-requests": "list_join_requests" };
@@ -37,6 +38,14 @@ export function teamArguments(args: string[]): TeamCommand {
     case 'role': { const [memberId, role] = ids(2); return command('set_member_role', { memberId, role }); }
     case 'remove': return command('remove_member', { memberId: ids(1)[0] });
     case 'revoke-agent': return command('revoke_agent_connection', { connectionId: ids(1)[0] });
+    case 'pause-agent': return command('stop_card_agent', { id: ids(1)[0] });
+    case 'close-agent': {
+      const confirmed = rest.filter(value => value === '--yes').length === 1;
+      if (confirmed) rest.splice(rest.indexOf('--yes'), 1);
+      const [id] = ids(1);
+      if (!confirmed) throw new Error('Closing an agent stops its cards, and only an owner or admin can reopen it in o11. Nothing was sent. Add --yes to close it.');
+      return command('stop_card_agent', { id, close: true });
+    }
     case 'lower-agent': {
       const connectionId = rest[0] && !rest[0].startsWith('-') ? rest.shift() : undefined;
       const turnOff: string[] = [];

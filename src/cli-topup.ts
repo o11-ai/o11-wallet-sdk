@@ -1,3 +1,4 @@
+import { connectionFailed } from './network-error.js';
 import { publicOperationSchemas } from './contracts/public-api.js';
 import { ToolClient, ToolClientError, TopUpRequestError, type TopUpStatus } from './client.js';
 import { cliRecoveryCommand } from './cli-execution.js';
@@ -75,7 +76,7 @@ async function runTopUp(client: ToolClient, args: string[], context: Context, in
       if (topUpPaid(status) || !['pending', 'paid'].includes(status.status)) return finish(status);
     } catch (error) {
       if (error instanceof ToolClientError && error.status === 404) { /* A new request, or a server predating status reads. */ }
-      else if (error instanceof TypeError || error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name)
+      else if (connectionFailed(error) || error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name)
         || error instanceof ToolClientError && ([408, 429].includes(error.status) || error.status >= 500)) return pending('STATUS_UNAVAILABLE');
       else if (error instanceof ToolClientError) throw new TopUpRequestError(requestId, error, { reason: 'HTTP_ERROR' });
       else throw error;
@@ -107,7 +108,7 @@ async function runTopUp(client: ToolClient, args: string[], context: Context, in
       let existing: TopUpStatus;
       try { existing = await client.topUpStatus(requestId); }
       catch (readError) {
-        if (readError instanceof TypeError || readError instanceof DOMException && ['TimeoutError', 'AbortError'].includes(readError.name)
+        if (connectionFailed(readError) || readError instanceof DOMException && ['TimeoutError', 'AbortError'].includes(readError.name)
           || readError instanceof ToolClientError && ([408, 429].includes(readError.status) || readError.status >= 500)) return pending('STATUS_UNAVAILABLE');
         throw error;
       }

@@ -17,6 +17,10 @@ export class ToolClientError extends Error {
     if (parsed?.success) this.authorization = parsed.data;
   }
 }
+/** The wallet accepted the request, but its answer could not be read, so a change may have been made. */
+export class UnreadableAnswerError extends Error {
+  constructor() { super("The wallet returned invalid JSON"); this.name = "UnreadableAnswerError"; }
+}
 /** A sandbox request whose answer did not confirm it; `cause` is the wallet's answer or the transport failure. */
 export class SandboxRequestError extends Error {
   constructor(public readonly requestId: string, public readonly cause: unknown) {

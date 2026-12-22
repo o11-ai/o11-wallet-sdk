@@ -9,7 +9,7 @@ import { kitBinaryType, kitObjectHashSchema } from './contracts/kit-objects.js';
 import { KIT_PATH } from './contracts/kit-standard.js';
 import type { walletRequester } from './cli-ostack.js';
 
-type Requester = Pick<ReturnType<typeof walletRequester>, 'request'>;
+type Requester = Pick<ReturnType<typeof walletRequester>, 'request'> & { dryRun?: boolean };
 export type KitArgs = { positionals: string[]; flags: Map<string, string> };
 /** `kit`: the command takes the kit as its one argument after the action. */
 type Command = { usage: string; kit: boolean; run: (args: KitArgs, wallet: Requester) => Promise<unknown> };
@@ -205,8 +205,12 @@ async function pushFolder(args: KitArgs, wallet: Requester) {
   const local = files.filter((file) => !empty.includes(file.path));
   const draft = await readDraft(wallet, kit);
   const paths = new Set(local.map((file) => file.path));
-  const kept = draft.files.flatMap((file) => (file.object && !paths.has(file.path) ? [{ path: file.path, content: '', sha256: file.object.sha256 }] : []));
-  const hashes = await uploadBinaries(wallet, local.filter((file) => kitBinaryType(file.path)));
+  const removed = new Set((args.flags.get('remove') ?? '').split(',').map((path) => path.trim()).filter(Boolean));
+  const unknown = [...removed].filter((path) => paths.has(path) || !draft.files.some((file) => file.object && file.path === path));
+  if (unknown.length) throw new OstackError('invalid_argument', `--remove takes binary files the draft has and the folder lacks. Not one: ${unknown.join(', ')}.`, { paths: unknown });
+  const kept = draft.files.flatMap((file) => (file.object && !paths.has(file.path) && !removed.has(file.path) ? [{ path: file.path, content: '', sha256: file.object.sha256 }] : []));
+  const binaries = local.filter((file) => kitBinaryType(file.path));
+  const hashes = wallet.dryRun ? new Map(binaries.map((file) => [file.path, sha256(file.bytes)])) : await uploadBinaries(wallet, binaries);
   const result = await act(wallet, 'push', {
     kit,
     files: [...local.map((file) => {
@@ -216,10 +220,29 @@ async function pushFolder(args: KitArgs, wallet: Requester) {
   });
   return {
     ...asObject(result),
-    ...(kept.length ? { kept_from_draft: kept.map((file) => file.path), kept_note: 'Kept from the draft: the folder lacks them. Deleted in the folder? Remove it in the wallet editor.' } : {}),
+    ...(kept.length ? { kept_from_draft: kept.map((file) => file.path), kept_note: 'Kept from the draft: the folder lacks them. Deleted in the folder? Push again with --remove <path>.' } : {}),
+    ...(removed.size ? { removed: [...removed] } : {}),
     ...(empty.length ? { skipped_empty: empty, skipped_empty_note: 'Empty binary files were not sent.' } : {}),
     ...(links.length ? { skipped_links: links, skipped_links_note: 'Links are not followed. Copy the files in to send them.' } : {}),
   };
+}
+
+const optionsSchema = z.looseObject({ declared: z.array(z.looseObject({ id: z.string(), type: z.string() })) });
+
+/** Saves or clears one kit setting. The value is read as the type the kit declares, so text such as 2026 stays text. */
+async function configureKit(args: KitArgs, wallet: Requester) {
+  const kit = kitArg(args), set = args.flags.get('set'), unset = args.flags.get('unset');
+  if ((set === undefined) === (unset === undefined)) throw new OstackError('missing_flag', 'Pass --set <setting>=<value> or --unset <setting>.');
+  if (unset !== undefined) return act(wallet, 'configure', { kit, ...forScope(args), options: { [unset]: null } });
+  const at = set!.indexOf('='), id = set!.slice(0, at), text = set!.slice(at + 1);
+  if (at < 1) throw new OstackError('invalid_argument', '--set takes <setting>=<value>.');
+  const { declared } = answer(optionsSchema, await act(wallet, 'options', { kit }));
+  const setting = declared.find((entry) => entry.id === id);
+  if (!setting) throw new OstackError('invalid_argument', `${kit} has no setting ${id}. It has: ${declared.map((entry) => entry.id).join(', ') || 'none'}.`);
+  const value = setting.type === 'number' ? Number(text) : setting.type === 'boolean' ? ({ true: true, false: false } as Record<string, boolean>)[text] : text;
+  if (value === undefined || typeof value === 'number' && (!text.trim() || !Number.isFinite(value)))
+    throw new OstackError('invalid_argument', `${id} takes ${setting.type === 'boolean' ? 'true or false' : 'a number'}.`);
+  return act(wallet, 'configure', { kit, ...forScope(args), options: { [id]: value } });
 }
 
 /**
@@ -239,6 +262,14 @@ const COMMANDS: { [N in KitActionName]: Command } = {
     },
   },
   update: { usage: 'update <kit>', kit: true, run: (args, wallet) => act(wallet, 'update', { kit: kitArg(args) }) },
+  options: { usage: 'options <kit>', kit: true, run: (args, wallet) => act(wallet, 'options', { kit: kitArg(args) }) },
+  configure: { usage: 'configure <kit> --set <setting>=<value> | --unset <setting> [--for me|team]', kit: true, run: configureKit },
+  runs: {
+    usage: 'runs [--playbook <name>] [--limit <1-100>]',
+    kit: false,
+    run: (args, wallet) => act(wallet, 'runs', { ...(args.flags.has('playbook') ? { playbook: flag(args, 'playbook') } : {}), ...(args.flags.has('limit') ? { limit: flag(args, 'limit') } : {}) }),
+  },
+  results: { usage: 'results', kit: false, run: (_args, wallet) => act(wallet, 'results') },
   seller: { usage: 'seller', kit: false, run: (_args, wallet) => act(wallet, 'seller') },
   profile: {
     usage: 'profile --slug <address> --name <name> [--website <url>] [--about <one line>]',
@@ -283,7 +314,7 @@ const COMMANDS: { [N in KitActionName]: Command } = {
       return { path, sha256: sha256(bytes) };
     },
   },
-  push: { usage: 'push <kit> --dir <folder>', kit: true, run: pushFolder },
+  push: { usage: 'push <kit> --dir <folder> [--remove <path,...>]', kit: true, run: pushFolder },
   try: { usage: 'try <kit>', kit: true, run: (args, wallet) => act(wallet, 'try', { kit: kitArg(args) }) },
   release: { usage: 'release <kit>', kit: true, run: (args, wallet) => act(wallet, 'release', { kit: kitArg(args) }) },
   share: { usage: 'share <kit>', kit: true, run: (args, wallet) => act(wallet, 'share', { kit: kitArg(args) }) },
@@ -315,9 +346,14 @@ export async function kitCommand(argv: string[], wallet: Requester, onFailure?: 
       return 0;
     }
     checkArguments(name, args);
+    if (wallet.dryRun && !isWriteKitAction(name)) throw new OstackError('unknown_flag', `o11 kit ${name} does not take --dry-run: it changes nothing in the wallet. Nothing was changed.`);
     process.stdout.write(`${JSON.stringify(await COMMANDS[name].run(args, wallet), null, 2)}\n`);
     return 0;
   } catch (error) {
+    if (error instanceof OstackError && error.code === 'dry_run') {
+      process.stdout.write(`${JSON.stringify(error.details, null, 2)}\n`);
+      return 0;
+    }
     const body = error instanceof OstackError
       ? { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) }
       : { code: 'internal_error', message: error instanceof Error ? error.message : String(error) };

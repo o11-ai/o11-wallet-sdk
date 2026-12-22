@@ -117,6 +117,8 @@ export async function runOstack(argv: string[], client: PlaybookRemote, onFailur
     await dispatch(argv);
   } catch (error) {
     printError(error);
+    // The wallet client stops a --dry-run at its first change; what it would have sent is the command's answer.
+    if (error instanceof OstackError && error.code === "dry_run") { print(error.details ?? {}); return 0; }
     onFailure?.(error instanceof OstackError ? error.code : "internal_error");
   }
   return typeof process.exitCode === "number" ? process.exitCode : 0;

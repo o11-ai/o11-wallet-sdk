@@ -1,5 +1,6 @@
 import type { SandboxInput, SandboxResult } from './contracts/sandboxes.js';
 import { SandboxRequestError, ToolClientError } from './client-errors.js';
+import { connectionFailed } from './network-error.js';
 
 type Client = { sandbox(input: SandboxInput): Promise<SandboxResult> };
 type Pause = (ms: number) => Promise<void>;
@@ -8,9 +9,7 @@ function transport(error: unknown) {
   if (!(error instanceof SandboxRequestError)) return false;
   const cause = error.cause;
   if (cause instanceof ToolClientError) return [408, 502, 503, 504, 520, 521, 522, 523, 524, 530].includes(cause.status);
-  return cause instanceof TypeError || cause instanceof Error &&
-    (['TimeoutError', 'NetworkError'].includes(cause.name) ||
-      ['ECONNRESET','ETIMEDOUT','ECONNREFUSED','EPIPE','EAI_AGAIN'].includes(Reflect.get(cause, 'code')));
+  return connectionFailed(cause) || cause instanceof Error && ['TimeoutError', 'NetworkError'].includes(cause.name);
 }
 
 const pause: Pause = ms => new Promise(resolve => setTimeout(resolve, ms));

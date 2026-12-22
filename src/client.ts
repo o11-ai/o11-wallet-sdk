@@ -29,8 +29,10 @@ export { InvocationWaitTimeoutError } from "./invocation-wait.js";
 import { waitForTopUp, type TopUpWaitOptions } from "./topup-wait.js";
 export { type TopUpStatus, type TopUpWaitOptions, type TopUpWaitResult } from "./topup-wait.js";
 import { connectionSummarySchema } from "./contracts/provider-authorization.js";
-import { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError, type TopUpFailureField } from "./client-errors.js";
-export { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError } from "./client-errors.js";
+import { connectionFailed } from "./network-error.js";
+import { changesSomething, DryRunStop } from "./dry-run.js";
+import { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError, UnreadableAnswerError, type TopUpFailureField } from "./client-errors.js";
+export { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError, UnreadableAnswerError } from "./client-errors.js";
 import { serializedTokenProvider, TokenNotRenewableError, type AccessTokenProvider } from "./token-provider.js";
 import { sandboxRelayDownload } from "./client-sandbox-download.js";
 import { lostSubmission, streamToolCall, type StreamToolOptions } from "./call-streamed.js";
@@ -111,6 +113,8 @@ export class ToolClient {
       runId?: string;
       /** The partner customer a partner key acts for, sent as X-Customer. */
       customer?: string;
+      /** Reads are sent; the first change throws DryRunStop with the request it would have sent. */
+      dryRun?: boolean;
     },
   ) {
     this.runId = z.uuid().parse(options.runId ?? crypto.randomUUID());
@@ -141,6 +145,8 @@ export class ToolClient {
     }
   }
   private async call(operation: string, input: unknown, timeoutMs = this.options.timeoutMs ?? 30_000, signal = AbortSignal.timeout(Math.ceil(timeoutMs)), extraHeaders: Record<string, string> = {}): Promise<unknown> {
+    if (this.options.dryRun && changesSomething(operation))
+      throw new DryRunStop(operation, { ...(input as Record<string, unknown>), ...(this.options.cardId ? { cardId: this.options.cardId } : {}) });
     const clientCallId = crypto.randomUUID();
     const body = JSON.stringify(operation === "cards" ? input : { ...(input as Record<string, unknown>), ...(this.options.cardId ? { cardId: this.options.cardId } : {}) });
     let token = this.tokenProvider ? await this.tokenProvider.getAccessToken() : this.options.apiKey!;
@@ -186,7 +192,7 @@ export class ToolClient {
     try {
       result = await response.json();
     } catch {
-      if (response.ok) throw new Error("The wallet returned invalid JSON");
+      if (response.ok) throw new UnreadableAnswerError();
       result = { error: "INVALID_RESPONSE" };
     }
     if (!response.ok) throw new ToolClientError(response.status, result, retryAfterMilliseconds(response.headers.get("retry-after")),
@@ -433,7 +439,7 @@ export class ToolClient {
       }
       const reason = error instanceof ToolClientError ? "HTTP_ERROR"
         : error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name) ? "TIMEOUT"
-        : error instanceof TypeError ? "NETWORK_ERROR" : "REQUEST_FAILED";
+        : connectionFailed(error) ? "NETWORK_ERROR" : "REQUEST_FAILED";
       throw new TopUpRequestError(input.requestId, error, { reason });
     }
   }
@@ -589,7 +595,7 @@ export class ToolClient {
       requestTimeoutMs: this.options.timeoutMs,
       classifyError: error => ({
         retryable: error instanceof ToolClientError && (error.status === 429 || error.status >= 500 && error.status <= 599) ||
-          error instanceof TypeError || error instanceof DOMException && ["AbortError", "TimeoutError"].includes(error.name),
+          connectionFailed(error) || error instanceof DOMException && ["AbortError", "TimeoutError"].includes(error.name),
         retryAfterMs: error instanceof ToolClientError ? error.retryAfterMs : undefined,
       }),
     });
@@ -636,6 +642,18 @@ export class ToolClient {
   rateResults(input: z.input<typeof publicOperationSchemas.rate_results>) {
     const batch = publicOperationSchemas.rate_results.parse(input);
     return this.call("rate_results", Object.fromEntries(Object.entries(batch).filter(([, value]) => !Array.isArray(value) || value.length > 0)));
+  }
+  /** The item tools: what this card owns, and its notes. */
+  itemOperation(operation: "list_items" | "get_item" | "list_item_events" | "end_item" | "retry_item" | "configure_item" | "add_note", input: Record<string, unknown>) {
+    return this.call(operation, publicOperationSchemas[operation].parse(input));
+  }
+  /** Saves a generated file again after its copy failed. The call never runs or charges again. */
+  retryFile(input: z.input<typeof publicOperationSchemas.retry_file>) {
+    return this.call("retry_file", publicOperationSchemas.retry_file.parse(input));
+  }
+  /** Asks o11 to add a tool the catalog lacks. */
+  requestTool(input: z.input<typeof publicOperationSchemas.request_tool>) {
+    return this.call("request_tool", publicOperationSchemas.request_tool.parse(input));
   }
   resources() {
     return this.call("resources", {});

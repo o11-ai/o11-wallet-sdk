@@ -233,6 +233,12 @@ export const publicOperationSchemas = {
       { message: `At most ${maxRatingsPerBatch} calls flagged or rated per request`, path: ["flags"] }),
   ...listingOperationSchemas,
   ...serviceOperationSchemas,
+  retry_file: z.strictObject({ id: invocationReferenceSchema, mediaId: z.uuid().describe("result.media[].id of a file with retryable true.") }),
+  request_tool: z.strictObject({
+    name: z.string().trim().min(2).max(80).describe("The tool or company, name only."),
+    website: z.string().max(200).optional(),
+    useCase: z.string().max(300).optional().describe("What the person needs it for. No secrets or private details."),
+  }),
 };
 
 /** Earlier operation names, still accepted so existing agents and SDKs keep working. They are not listed. */
@@ -322,4 +328,6 @@ For guest agents only, omit params.agents and check ai-login-status before creat
   retry_item: "Ask o11 to check an item again now. Requires write and service access.",
   configure_item: "Update an item's renewal consent and charge limits. Requires write and service access.",
   add_note: "Add a note to an item for later sessions (what it is for, what was done). Notes are visible to everyone in the workspace; never put secrets in them. Requires write and service access.",
+  retry_file: "Try again to save a generated file whose copy to o11 failed. It copies the provider's file again and never runs or charges the call again. Works while the provider's link does.",
+  request_tool: "Ask o11 to add a tool or company the catalog does not have. Sending the same name again updates the request.",
 };

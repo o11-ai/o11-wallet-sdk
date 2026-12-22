@@ -1,5 +1,7 @@
 import { billingOperationSchemas, type BillingOperation } from './contracts/billing.js';
 import { dollarsToMicros } from './contracts/money.js';
+import { ToolClientError, UnreadableAnswerError } from './client-errors.js';
+import { connectionFailed } from './network-error.js';
 
 /**
  * `o11 billing`: wallets, funding, saved cards, auto-reload, allowances and card lifecycle with no browser
@@ -61,6 +63,8 @@ const actions: Record<string, Action> = {
     build: values => ({ ...wallet(values), ...(values['--cursor'] ? { cursor: values['--cursor'] } : {}) }) },
   invoice: { operation: 'invoice_link', usage: 'invoice INVOICE_ID', words: ['id'] },
   'resend-invoice': { operation: 'resend_invoice', usage: 'resend-invoice INVOICE_ID', words: ['id'] },
+  'lower-allowance': { operation: 'lower_allowance', usage: 'lower-allowance ALLOWANCE_ID [--limit USD] [--status paused|closed]', words: ['id'],
+    build: values => ({ id: values.id, limitMicros: values['--limit'] === undefined ? undefined : micros(values['--limit']), status: values['--status'] }) },
   approve: { operation: 'decide_allowance_request', usage: 'approve REQUEST_ID', words: ['id'], build: values => ({ id: values.id, approve: true }) },
   deny: { operation: 'decide_allowance_request', usage: 'deny REQUEST_ID', words: ['id'], build: values => ({ id: values.id, approve: false }) },
 };
@@ -70,6 +74,7 @@ const repeated = new Set(['--tool']);
 export const billingHelp = `${Object.values(actions).map(action => `  ${action.usage}`).join('\n')}
   Reads need only this connection's wallets. Changes need Manage billing on this connection and your own wallet role.
   add-method and request-increase print a link for the person. pay without Manage billing prints a checkout link.
+  lower-allowance only lowers, pauses or closes one; o11 links allowances is where a person raises or resumes it.
   Without --request-id a new one is made; pass the printed one to retry without paying or moving twice.`;
 
 const usageError = (name?: string) => new Error(name && actions[name] ? `Use o11 billing ${actions[name].usage}`
@@ -99,4 +104,19 @@ export function billingArguments(args: readonly string[]): { operation: BillingO
   const defined = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
   billingOperationSchemas[action.operation].parse(defined);
   return { operation: action.operation, input: defined };
+}
+
+/**
+ * A payment, move or card whose answer was lost may have gone through. Running the plain command again would make a new
+ * request, so the error gives the command that repeats this one. Other failures, and changes without an ID, pass as is.
+ */
+export function billingRetry(error: unknown, args: readonly string[], input: Record<string, unknown>, command: (args: string[]) => string): unknown {
+  const lost = connectionFailed(error) || error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name)
+    || error instanceof UnreadableAnswerError
+    // PROVIDER_ERROR is the card processor not answering: the wallet keeps that payment open, because it may have charged.
+    || error instanceof ToolClientError && (error.status === 408 || error.status >= 500
+      || (error.response as { error?: unknown } | null)?.error === 'PROVIDER_ERROR');
+  if (!lost || typeof input.requestId !== 'string') return error;
+  const at = args.indexOf('--request-id'), own = at < 0 ? [...args] : [...args.slice(0, at), ...args.slice(at + 2)];
+  return new Error(`o11 did not confirm this, so it may have gone through. Don't start a new one. To check and finish the same request, run ${command([...own, '--request-id', input.requestId])}`, { cause: error });
 }

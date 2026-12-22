@@ -6,7 +6,8 @@ import { InvocationWaitTimeoutError } from "./invocation-wait.js";
 import { TokenNotRenewableError } from "./token-provider.js";
 import { EmailLoginError } from "./email-login.js";
 import { AccessEndedError, CredentialSourceError, LoginFailedError, NotLoggedInError, type LoginFailureReason } from "./login-errors.js";
-import { loginFailureDetails, networkErrorCode } from "./login-failure-details.js";
+import { loginFailureDetails } from "./login-failure-details.js";
+import { networkErrorCode } from "./network-error.js";
 import { ciProviderFrom, isSet, type AgentHost } from "./agent-host.js";
 import { isReportCommand, reportCodeForClass, reportFailureProperties } from "./cli-report-telemetry.js";
 

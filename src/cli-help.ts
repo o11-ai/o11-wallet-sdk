@@ -3,6 +3,8 @@ import { productionWalletOrigin } from './access-tokens.js';
 import { purchaseHelp } from './cli-purchases.js';
 import { sellingHelp } from './cli-selling.js';
 import { billingHelp } from './cli-billing.js';
+import { itemsHelp } from './cli-items.js';
+import { browserOnlyActions } from './browser-only.js';
 
 const optionalServer = `--server URL is optional and defaults to ${productionWalletOrigin}`;
 
@@ -56,13 +58,14 @@ const commands = {
       + ` Get a link now with ${program} topup AMOUNT --no-open --no-wait. Check payment with ${program} topup status REQUEST_UUID.`],
   connections: ['[PROVIDER | --provider PROVIDER]', 'List connected accounts'],
   accounts: ['connect PROVIDER [--wait] | status REQUEST_ID [--wait] | reconnect ID [--wait] | check ID | restore ID | update ID | remove ID', 'Connect, fix, change or remove your own provider accounts'],
-  settings: ['[security|oauth-apps] | name|username|email|balance-alert|tool|delivery|appeal ...', 'Read or change your profile, notifications and tool settings'],
+  settings: ['[security|oauth-apps] | name|picture|username|email|balance-alert|tool|delivery|appeal ...', 'Read or change your profile, notifications and tool settings'],
   billing: ['wallets|activity|methods|add-method|pay|move|set-auto-reload|allowances|approve|issue-card|close-card|...', 'Wallets, funding, saved cards, allowances and cards'],
-  team: ['members|workspace|join-requests|agents|request|invite|cancel-invite|rename|approve|deny|role|remove|revoke-agent|lower-agent', 'Manage workspace members, invitations and agent connections'],
+  team: ['members|workspace|join-requests|agents|request|invite|cancel-invite|rename|approve|deny|role|remove|revoke-agent|lower-agent|pause-agent|close-agent', 'Manage workspace members, invitations and agent connections'],
   avatar: ['clone|status|video [--name NAME] [--provider P] [--connection ID] [--capture-id ID]', 'Turn a short talking video into an avatar and voice'],
   configuration: ['TOOL_ID', 'Read saved tool choices'],
   purchases: ['search|price|buy|get|list|update|cancel', 'Buy from sellers on o11 and manage purchases'],
-  selling: ['list|show|orders|payouts|create|update|test|submit|...', 'Sell on o11: listings, orders, buyers and payouts'],
+  selling: ['list|show|orders|payouts|create|update|test|submit|...', 'Sell on o11: products, orders, buyers and payouts. API listings use o11-provider'],
+  items: ['list|get|events|note|configure|retry|end', 'What this card owns: inboxes, numbers, sandboxes, subscriptions and their notes'],
   resources: ['list|get|events|release', 'Manage provisioned services'],
   events: ['RESOURCE_ID', 'Read service events'],
   release: ['RESOURCE_ID', 'Request service release'],
@@ -74,6 +77,9 @@ const commands = {
   reports: ['[--input FILE|-]', 'List reports'],
   'report-status': ['ID [--history-cursor CURSOR]', (program: string) => `Read ticket updates with ${program} report-status ID`],
   'report-info': ['--input FILE|-', 'Add report context'],
+  'request-tool': ['NAME [--website URL] [--use-case TEXT]', 'Ask o11 to add a tool it does not list'],
+  'retry-file': ['CALL_ID FILE_ID', 'Save a call\'s generated file again when its copy failed. Never runs or charges the call again'],
+  links: ['[ACTION] [ID]', 'Pages for what only the person can do, with why and how to read the result'],
   version: ['', 'Show the installed version'],
   '--version': ['', 'Show the installed version'],
 } as const;
@@ -104,12 +110,17 @@ const details: Partial<Record<keyof typeof commands, string>> = {
     + '  restore ID  Turn a disconnected account back on. remove ID  Disconnect the account from the workspace.',
   settings: '  (none) Read profile, email topics, balance alerts, delivery details and whether this login may change them.\n'
     + '  security  Password, email, sign-in and account deletion pages. oauth-apps [PROVIDER]  Your OAuth apps and where to add one.\n'
-    + '  name NAME, username NAME, email TOPIC on|off, balance-alert on|off --threshold MICROS [--wallet ID],\n'
+    + '  name NAME, picture NUMBER (1-1200, as in the wallet\'s picker; 1 is the default), username NAME, email TOPIC on|off, balance-alert on|off --threshold MICROS [--wallet ID],\n'
     + '  tool TOOL_ID on|off, tool TOOL_ID --defaults FILE|-, delivery NAME --details FILE|- [--id ID] [--wallet ID],\n'
-    + '  appeal RESTRICTION_ID MESSAGE  Changes need Manage settings.',
+    + '  appeal RESTRICTION_ID MESSAGE  Changes need Manage settings.\n'
+    + '  developer on|off  Your developer mode. developer-everyone on|off  For the whole workspace (owners and admins).',
   team: '  members, workspace, join-requests, agents [--cursor C]  Read the team. request PERMISSION...  Get a link to approve more permissions.\n'
     + '  invite EMAIL [--role member|admin|owner], cancel-invite ID, rename NAME, approve|deny REQUEST_ID,\n'
-    + '  role MEMBER_ID ROLE, remove MEMBER_ID, revoke-agent ID, lower-agent [ID] --off PERMISSION  Need Manage team and an owner or admin role.',
+    + '  role MEMBER_ID ROLE, remove MEMBER_ID, revoke-agent ID, lower-agent [ID] --off PERMISSION  Need Manage team and an owner or admin role.\n'
+    + '  pause-agent ID  An agent that holds cards (cardAgents in team agents). Its cards stop until a person resumes it in o11 (Manage team;\n'
+    + '    you are responsible for it, or an owner or admin). close-agent ID --yes  Owners and admins.',
+  items: itemsHelp,
+  links: `  Actions: ${Object.keys(browserOnlyActions).join(', ')}\n  Without one, lists them all.`,
   inspect: '  --detailed  Show the full tool contract.',
   quote: `${inputFlags}\n  Accepts the same provider input as call. Positional JSON and --input FILE|- also accept the legacy input envelope.`,
   providers: `  One row per provider tool: price, whether a miss is billed, hit rate, median seconds, calls, days since the

@@ -26,6 +26,7 @@ const LAUNCH_VIDEOS: readonly CommandEntry[] = [
   sandbox("launch-videos project", "Same as video."),
   sandbox("launch-videos create", "Start a video in o11 and print its page."),
   sandbox("launch-videos update", "Rename a video, switch its template or fill in its brief."),
+  sandbox("launch-videos archive", "Take a video off the team's list."),
   sandbox("launch-videos upload", "Upload a finished cut as the video's next version."),
   sandbox("launch-videos trending rank", "Rank saved search results by views per day."),
   sandbox("launch-videos trending import", "Save ranked rows or one link as references."),
