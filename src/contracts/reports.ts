@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { resultOutcomeSchema } from './receipts.js';
 import { reportKinds, reportStatuses } from './report-values.js';
 import { executionFailureSchema } from './invocation-lifecycle.js';
+import { reportCallStaffSchema, reportFilingSchema, reportPageContextSchema, reportRequestStaffSchema } from './report-facts.js';
 
 export const reportKindSchema = z.enum(reportKinds);
 export const reportStatusSchema = z.enum(reportStatuses);
@@ -65,9 +66,18 @@ export const reportInvocationSchema = z.object({ id: z.uuid(), shortId: invocati
   nextAction: z.enum(['poll', 'inspect_result', 'request_approval', 'request_manager_review', 'none']).optional(),
   runId: z.uuid().optional(), credentialMode: z.enum(['platform', 'customer']).optional(),
   failure: executionFailureSchema.optional(),
-  error: z.string().max(1000).nullable().optional(), upstreamStatus: z.string().regex(/^\d{3}$/).optional() });
+  error: z.string().max(1000).nullable().optional(), upstreamStatus: z.string().regex(/^\d{3}$/).optional(),
+  /** When a runner first took the call and when it ended; `durationMs` is from admission to the end, waiting included. */
+  startedAt: z.iso.datetime().optional(), finishedAt: z.iso.datetime().optional(), durationMs: z.number().int().nonnegative().optional(),
+  /** The caller's own maximum, the listed price and what it is charged per, as admitted. `reservedMicros` is the quoted hold. */
+  maxCostMicros: z.string().regex(/^\d+$/).optional(), listedMicros: z.string().regex(/^\d+$/).optional(), priceBasis: z.string().max(60).optional(),
+  /** What made the call: cli, mcp_oauth, api_key or website, and the agent app when it named itself. */
+  client: z.string().max(40).optional(), clientApp: z.string().max(40).optional(),
+  staff: reportCallStaffSchema.optional() });
 export const reportRequestSchema = z.object({ requestId: z.uuid(), operation: z.string(), outcome: z.string().optional(),
-  errorCode: z.string().optional(), runId: z.uuid().optional(), callId: z.uuid().optional() });
+  errorCode: z.string().optional(), runId: z.uuid().optional(), callId: z.uuid().optional(),
+  /** Absent on reports saved before o11 kept them. `toolId` is the tool the request named, redacted when o11 could not find it. */
+  at: z.iso.datetime().optional(), toolId: z.string().max(250).optional(), staff: reportRequestStaffSchema.optional() });
 /**
  * What o11 counted before it filed a report itself: typed values, so staff see one item per cause (`report.groups`), and
  * `providerReason`, the provider's own scrubbed words for a 4xx, which is never grouped by.
@@ -79,8 +89,14 @@ export const reportEvidenceSchema = z.object({ cause: reportCauseSchema.optional
   runs: z.array(z.object({ runId: z.uuid(), attachedCount: z.number().int().nonnegative().max(20),
     truncated: z.boolean() })).default([]),
   windows: z.array(z.object({ since: z.string(), from: z.iso.datetime(), to: z.iso.datetime(),
-    attachedCount: z.number().int().nonnegative(), requestCount: z.number().int().nonnegative(), truncated: z.boolean() })).default([]),
-  requests: z.array(reportRequestSchema).default([]), client: reportClientSchema.optional() });
+    attachedCount: z.number().int().nonnegative(), requestCount: z.number().int().nonnegative(), truncated: z.boolean(),
+    /** Everything the window held, attached or not. Absent on older reports, which say only that some were left out. */
+    callTotal: z.number().int().nonnegative().optional(), requestTotal: z.number().int().nonnegative().optional() })).default([]),
+  requests: z.array(reportRequestSchema).default([]), client: reportClientSchema.optional(),
+  /** The page website feedback was sent from. */
+  page: reportPageContextSchema.optional(),
+  /** Why o11 filed an automatic report. Staff only: it can count other workspaces. */
+  staff: reportFilingSchema.optional() });
 export const reportSummarySchema = z.object({ id: z.uuid(), kind: reportKindSchema, status: reportStatusSchema,
   revision: z.number().int().positive(), reason: z.string(), intent: z.string().nullable(), organizationId: z.string().optional(),
   cardId: z.uuid(), reporterId: z.string().optional(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),

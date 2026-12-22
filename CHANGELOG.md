@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.116
+
+- Reports you read back can say when and on which tool a request was refused, and give each reported call's time and listed price.
+
 ## 0.1.115
 
 - A failed connection is recognized on Bun 1.3.12, which reports it as a plain error. A paid call or top-up whose connection dropped is again treated as possibly sent, status reads retry, and the CLI names the problem and the next step.
