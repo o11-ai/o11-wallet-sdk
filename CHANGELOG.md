@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.118
+
+- The recorded cause of a billing report can say what it cost over the last day (`dailyMicros`).
+
 ## 0.1.117
 
 - Clearer type comments. No behavior change.
