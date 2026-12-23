@@ -275,6 +275,8 @@ export const providerRowSchema = z.object({
   hitRate: z.number().nullable().optional(),
   medianSeconds: z.number().nullable().optional(),
   daysSinceLastSuccess: z.number().nullable().optional(),
+  /** Set when `calls` and the rates were measured on another ID of the same endpoint, which this tool replaced. */
+  measuredAs: z.string().optional(),
   /** The main fields the caller supplies for this job, in the tool's own names. inspect lists all of its inputs. */
   accepts: z.array(z.string()).optional(),
   /** Fields this tool needs with one fixed value (`realtime: true`): send them beside `accepts`, as they are. */

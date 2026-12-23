@@ -12,9 +12,9 @@ export const noReportDescription = 'Reported without a description.';
 /** Failures that already carry their own fix: a permission or account refusal the person or agent clears. */
 export const ownFixStages: readonly string[] = ['dispatch-authorization', 'routing-credential', 'credentials'];
 
-/** Refusals whose fix is in the answer itself: add money, raise a limit, grant a permission, sign in, or wait. */
+/** Refusals whose fix is in the answer itself: add money, raise a limit, grant a permission, sign in, wait, or call the tool it names. */
 export const ownFixCodes: readonly string[] = ['INSUFFICIENT_BALANCE', 'PAYMENT_REQUIRED', 'FORBIDDEN', 'WRITE_NOT_ALLOWED',
-  'UNAUTHORIZED', 'BUSY', 'RATE_LIMITED', 'APPROVAL_REQUIRED'];
+  'UNAUTHORIZED', 'BUSY', 'RATE_LIMITED', 'APPROVAL_REQUIRED', 'TOOL_REPLACED'];
 
 export type FailedReceipt = { state: string; failure?: { stage?: string; retryable?: boolean } };
 

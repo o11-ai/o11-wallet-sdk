@@ -85,7 +85,9 @@ export const reportRequestSchema = z.object({ requestId: z.uuid(), operation: z.
 export const reportCauseSchema = z.object({ operation: z.string(), code: z.string(), reason: z.string().optional(),
   toolId: z.string().optional(), upstreamStatus: z.string().regex(/^\d{3}$/).optional(), providerReason: z.string().max(200).optional(),
   /** What a billing cause cost over the last day when it was filed, so a later run can tell whether it grew. */
-  dailyMicros: z.string().regex(/^\d+$/).optional() });
+  dailyMicros: z.string().regex(/^\d+$/).optional(),
+  /** What the misses of the last complete UTC day cost, when that whole day had them. A later rise is measured against it. */
+  fullDayMicros: z.string().regex(/^\d+$/).optional() });
 export const reportEvidenceSchema = z.object({ cause: reportCauseSchema.optional(), discoverQueries: z.array(z.string()), requestIds: z.array(z.uuid()),
   searchIds: z.array(z.uuid()), toolIds: z.array(z.string()), invocations: z.array(reportInvocationSchema),
   runs: z.array(z.object({ runId: z.uuid(), attachedCount: z.number().int().nonnegative().max(20),

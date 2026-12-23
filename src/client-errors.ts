@@ -1,9 +1,12 @@
+import { replacedTool, type ToolReplacement } from "./contracts/tool-replacement.js";
 import { authorizationRemediationSchema, type AuthorizationRemediation } from "./contracts/provider-authorization.js";
 
 /** IDs that name a wallet request: the server's X-Request-Id and the client's x-o11-call-id. */
 export type WalletRequestTrace = { requestId?: string; callId?: string };
 export class ToolClientError extends Error {
   readonly authorization?: AuthorizationRemediation;
+  /** Set on TOOL_REPLACED: the tool to call instead of the one asked for, with its price and how the request changes. Nothing ran. */
+  readonly replacement?: ToolReplacement;
   constructor(
     public readonly status: number,
     public readonly response: unknown,
@@ -15,6 +18,8 @@ export class ToolClientError extends Error {
     const parsed = typeof response === "object" && response !== null && "authorization" in response
       ? authorizationRemediationSchema.safeParse(response.authorization) : undefined;
     if (parsed?.success) this.authorization = parsed.data;
+    const replaced = replacedTool(response);
+    if (replaced) this.replacement = replaced.replacement;
   }
 }
 /** The wallet accepted the request, but its answer could not be read, so a change may have been made. */

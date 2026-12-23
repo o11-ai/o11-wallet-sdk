@@ -109,7 +109,7 @@ function classifyCause(error: unknown, phase: "parse" | "run") {
     const status = cause instanceof ToolClientError ? cause.status : cause.status!;
     const code = errorCode(cause instanceof ToolClientError ? cause.response : cause.body);
     const errorClass: CliErrorClass = status === 426 || code === "UPDATE_REQUIRED" ? "update_required"
-      : status === 401 ? "auth" : code === "INSUFFICIENT_BALANCE" ? "insufficient_balance" : code === "NOT_CONFIGURED" ? "not_configured"
+      : status === 401 ? "auth" : code === "INSUFFICIENT_BALANCE" ? "insufficient_balance" : code === "NOT_CONFIGURED" || code === "TOOL_REPLACED" ? "not_configured"
       : status === 404 || code === "NOT_FOUND" ? "not_found" : code === "INVALID_INPUT" ? "validation"
       : status >= 500 ? "server_5xx" : "server_4xx";
     const trace = cause instanceof ToolClientError ? cause.trace : undefined;

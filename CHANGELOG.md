@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.119
+
+- When o11 has replaced a tool, a call, quote or inspect of it fails with `TOOL_REPLACED`. Nothing runs and nothing is charged. The error's `replacement` names the tool to use instead, with its price and what changes in the request. The CLI prints the same.
+- A tool that will be replaced on a set date still works until then. Its call, quote and inspect answers carry a `notice` with the date and the tool to move to.
+- The recorded cause of a billing report can say what it cost on the last full day (`fullDayMicros`).
+
 ## 0.1.118
 
 - The recorded cause of a billing report can say what it cost over the last day (`dailyMicros`).

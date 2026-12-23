@@ -11,6 +11,7 @@ import { compiledCli, selfInvocation } from './cli-update.js';
 import { z } from "zod";
 import { ToolClient, ToolClientError, ToolCallError, TopUpRequestError, SandboxRequestError } from './client.js';
 import { discoveryPageSize, publicOperationSchemas, routeRefusalReasons } from './contracts/public-api.js';
+import { TOOL_REPLACED, replacedTool } from './contracts/tool-replacement.js';
 import { discoveryInputNames } from './contracts/receipts.js';
 import { reportOperationSchemas } from './contracts/reports.js';
 import { readConfig, saveConfig, clearConfig, profileTokenProvider } from './config.js';
@@ -322,7 +323,9 @@ function serverMessage(response: unknown) {
   if (typeof response !== 'object' || response === null || !('message' in response) || typeof response.message !== 'string') return '';
   return response.message.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
     .replace(/\b(?:bearer\s+\S+|sk-[\w-]+)|[A-Za-z0-9_-]{40,}/gi, (match, offset: number, whole: string) =>
-      isToolIdSegment(match, offset, whole) ? match : '[redacted]').replace(/\s+/g, ' ').trim().slice(0, 500);
+      isToolIdSegment(match, offset, whole) ? match : '[redacted]').replace(/\s+/g, ' ').trim()
+    // The last sentence of a TOOL_REPLACED message says how the request changes, after two or three tool IDs.
+    .slice(0, replacedTool(response) ? 1_500 : 500);
 }
 // A provider's refusal reads as the provider's answer ("Boat refused this request: ... (code)"), not as a wallet error.
 function sandboxHttpError(error: ToolClientError) {
@@ -388,6 +391,8 @@ function safeHttpError(error: ToolClientError) {
     return `${head} ${message || `Nothing was held. Retry the same command in ${retryAfterSeconds(error)} s.`}`;
   if (command === 'search' && error.status === 404 && code === 'NOT_FOUND')
     return 'Task search is unavailable for this server or connection. Use o11 discover with short capability keywords; add --provider for a named provider. Inspect and quote before spending.';
+  // The message names the tool to call instead and what changes in the request; nothing else helps.
+  if (code === TOOL_REPLACED && message) return `${head} ${message}`;
   const funding = fundingNextStep(error.response, profileCli(), walletOrigin);
   const advice: Record<string, string> = {
     INVALID_INPUT: command === 'configure-service'
@@ -937,7 +942,7 @@ try {
     // Agents branch on these: retryable false means the same request will fail again.
     // Derived from the code, not passed through, so an older server's broader values never contradict the advice.
     const reasonCode = body && 'reason' in body && typeof body.reason === 'string' ? body.reason : undefined;
-    const retryable = ['INVALID_INPUT', 'NOT_FOUND'].includes(code) || reasonCode === 'IDEMPOTENCY_KEY_REUSED' ? false
+    const retryable = ['INVALID_INPUT', 'NOT_FOUND', TOOL_REPLACED].includes(code) || reasonCode === 'IDEMPOTENCY_KEY_REUSED' ? false
       : unclear || ['UNAVAILABLE', 'BUSY'].includes(code) ? true : undefined;
     const reason = body && 'reason' in body && typeof body.reason === 'string' && /^[A-Z_]{1,80}$/.test(body.reason) ? body.reason : undefined;
     printError(JSON.stringify({ error: code, ...(cause instanceof ToolClientError ? { status: cause.status } : {}),
@@ -945,6 +950,7 @@ try {
         ...(unclear ? [`Run the same command again with ${purchase.retryFlag}. It is never done twice.`] : [])].join(' ')
         : cause instanceof ToolClientError ? safeHttpError(cause) : 'Submission outcome is uncertain. Inspect history before retrying; reuse this idempotency key.',
       ...(error instanceof PurchaseRequestError ? error.retry : { idempotencyKey: error.idempotencyKey }), ...(retryable !== undefined ? { retryable } : {}), ...(reason ? { reason } : {}),
+      ...replacedTool(body),
       ...(code === 'BUSY' && cause instanceof ToolClientError ? { retryAfterSeconds: retryAfterSeconds(cause) } : {}),
       ...(cause instanceof ToolClientError ? fundingLinks(cause.response, walletOrigin) : {}),
       ...(purchase ? {} : errorReportHint(profileCli(), cause)) }));
@@ -960,6 +966,9 @@ try {
     printError(reference ? `${command} takes a full invocation ID or its 8-character short ID, from a receipt or ${program} history.`
       : 'Invalid data.' + (unknown.length ? ` Unknown field${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}.` : '')
       + (detail ? ' ' + detail + '.' : '') + safeIssuePaths(error) + ' Run ' + program + ' ' + help + '.');
+  } else if (error instanceof ToolClientError && replacedTool(error.response)) {
+    // quote and inspect answer a replaced tool as call does, so a script reads one shape.
+    printError(JSON.stringify({ error: TOOL_REPLACED, status: error.status, message: safeHttpError(error), retryable: false, ...replacedTool(error.response) }));
   } else printError(error instanceof ToolClientError
     ? safeHttpError(error)
     : networkErrorMessage(error) ?? (error instanceof Error ? error.message : 'Request failed'));

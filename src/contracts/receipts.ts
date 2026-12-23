@@ -6,6 +6,7 @@ import { priceRangeShape, publishedTariffSchema, tariffRateSchema } from "./publ
 import { publishedInputSchema } from "./published-input.js";
 import { sandboxRuntimeSchema, executionFailureSchema, invocationLifecycleSchema, invocationShortIdSchema, invocationShortId } from "./invocation-lifecycle.js";
 import { toolHealthSummarySchema } from "./health.js";
+import { toolNoticeSchema } from "./tool-replacement.js";
 import { resultOutcomeSchema, providerResultOutcome, outputQualitySchema, emailConfidenceSchema } from "./result-outcome.js";
 export { resultOutcomeSchema, providerResultOutcome, type ResultOutcome } from "./result-outcome.js";
 /** Why a settled call cost what it did: charged, answered from a cached identical request, or free. */
@@ -55,6 +56,8 @@ export const receiptSchema = z.object({
   emailConfidence: emailConfidenceSchema.optional(),
   /** Paid, finished calls only: the line asking for one review of the tool when the task is done (review-reminder.ts). */
   review: z.string().optional(),
+  /** The tool still works and stops on a date: what to use instead (tool-replacement.ts). On the answer of the call itself only. */
+  notice: toolNoticeSchema.optional().catch(undefined),
   /** awaiting_approval only: what a person must approve, where, and by when. */
   message: z.string().optional(),
   approval: z.object({ status: z.literal("pending"), expiresAt: z.iso.datetime(), url: z.url() }).optional(),
