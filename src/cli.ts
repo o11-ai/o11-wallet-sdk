@@ -49,7 +49,7 @@ import { avatarArguments, executeAvatar } from './cli-avatar.js';
 import { rateArguments, sendRatings } from './cli-rate.js';
 import { reviewArguments, sendReviews } from './cli-review.js';
 import { executePurchase, purchaseArguments, PurchaseRequestError } from './cli-purchases.js';
-import { runSelling, sellingArguments } from './cli-selling.js';
+import { runSelling, sellingArguments, sellingJsonError } from './cli-selling.js';
 import { billingArguments, billingRetry } from './cli-billing.js';
 import { cliRecoveryCommand } from './cli-result-file.js';
 import { runSettings, settingsArguments } from './cli-settings.js';
@@ -886,7 +886,7 @@ try {
         process.exitCode = executed.exitCode;
         break;
       }
-      case 'selling': result = await runSelling(client, args, { stdin: () => Bun.stdin.text(), notice: line => console.error(line) }); break;
+      case 'selling': result = await runSelling(client, args, { stdin: () => Bun.stdin.text(), notice: line => console.error(line), json: jsonOutput }); break;
       case 'purchases': {
         const executed = await executePurchase(client, args, { stdin: () => Bun.stdin.text(), notice: line => console.error(line) });
         result = executed.result;
@@ -954,6 +954,9 @@ try {
       ...(code === 'BUSY' && cause instanceof ToolClientError ? { retryAfterSeconds: retryAfterSeconds(cause) } : {}),
       ...(cause instanceof ToolClientError ? fundingLinks(cause.response, walletOrigin) : {}),
       ...(purchase ? {} : errorReportHint(profileCli(), cause)) }));
+  } else if (command === 'selling' && jsonOutput && error instanceof Error && !(error instanceof z.ZodError)) {
+    const network = error instanceof ToolClientError ? undefined : networkErrorMessage(error);
+    printError(sellingJsonError(error, error instanceof ToolClientError ? safeHttpError(error) : network ?? error.message, network !== undefined, args));
   } else if (error instanceof z.ZodError) {
     const help = command && isWalletCommand(command) ? command + ' --help' : '--help';
     // Zod's own wording names the allowed range or type. Unknown keys are named only when they look like field

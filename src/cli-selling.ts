@@ -1,5 +1,8 @@
 import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
 import { sellingOperationSchemas, type SellingOperation } from './contracts/selling.js';
+import { ToolClientError } from './client-errors.js';
+import { AccessEndedError, CredentialSourceError, NotLoggedInError } from './login-errors.js';
 
 /**
  * `o11 selling`: the seller pages without a browser, for a connection with Manage selling (selling.ts in tool-contracts).
@@ -32,8 +35,14 @@ const switches = new Set(['--all', '--confirm', '--draft']);
 /** Flags that take JSON. delete --offer is an offer ID, so only these actions read them. */
 const jsonFlags: Partial<Record<Action, readonly string[]>> = { update: ['--setup', '--offer'], test: ['--order', '--delivery'], order: ['--change'] };
 
-export const sellingHelp = `  Products, orders and payouts for an agent that already uses this wallet. To list an API, or to do everything a
-  seller can from one CLI, use o11-provider: https://docs.o11.ai/providers/#cli-commands
+/** Said first: someone with only this CLI looks for their API listings here. */
+export const apiListingsHelp = `API listings, the tools agents call, are managed with another CLI, o11-provider.
+  Get it      Download https://go.o11.ai/provider-cli/install.sh, read it, then run it
+  Sign in     o11-provider login
+  Then        o11-provider list`;
+export const sellingHelp = `${apiListingsHelp.replace(/^/gm, '  ')}
+
+  Here: products, orders, buyers and payouts, for an agent that already uses this wallet.
 ${Object.values(actions).map(action => `  ${action.usage}`).join('\n')}
   Needs Manage selling on this connection, and a workspace owner or admin. show prints setupVersion, draftHash and
   each offer's version: pass one as --seen so nothing overwrites a newer change, and draftHash to submit.
@@ -55,7 +64,8 @@ async function readJson(flag: string, value: string, stdin: () => Promise<string
  * it (the argument check before anything runs) each given JSON flag stands in as an empty object.
  */
 export function sellingArguments(args: readonly string[], bodies?: ReadonlyMap<string, unknown>): Command {
-  const action = Object.hasOwn(actions, args[0] ?? '') ? args[0] as Action : undefined;
+  // "o11 selling" alone is where people start, so it lists.
+  const name = args[0] ?? 'list', action = Object.hasOwn(actions, name) ? name as Action : undefined;
   if (!action) throw usageError();
   const words: string[] = [], given = new Map<string, string>(), flags = new Set(actions[action].usage.match(/--[a-z-]+/g));
   for (let index = 1; index < args.length; index++) {
@@ -66,6 +76,7 @@ export function sellingArguments(args: readonly string[], bodies?: ReadonlyMap<s
     if (value === undefined || value.startsWith('--')) throw usageError(action);
     given.set(arg, value);
   }
+  if (action === 'block' && !given.get('--reason')?.trim()) throw new Error(`Say why with --reason. Use o11 selling ${actions.block.usage}`);
   const [id, second] = words, flag = (name: string) => given.get(name);
   const none = (value: string | undefined) => value === 'none' ? null : value;
   const body = (name: string) => flag(name) === undefined ? undefined : bodies ? bodies.get(name) : {};
@@ -99,14 +110,35 @@ export function sellingArguments(args: readonly string[], bodies?: ReadonlyMap<s
   return { operation, input, given, ...(madeRequestId ? { madeRequestId } : {}) };
 }
 
+const apiListingsSchema = z.looseObject({ listings: z.array(z.looseObject({ id: z.string(), name: z.string() })) });
 type SellingClient = { sellingOperation(operation: SellingOperation, input: Record<string, unknown>): Promise<unknown> };
 /** Runs `o11 selling`. JSON flags read a value, a file or stdin; a made request ID is printed before anything is sent. */
-export async function runSelling(client: SellingClient, args: readonly string[], io: { stdin: () => Promise<string>; notice: (line: string) => void }) {
+export async function runSelling(client: SellingClient, args: readonly string[], io: { stdin: () => Promise<string>; notice: (line: string) => void; json?: boolean }) {
   const { given } = sellingArguments(args), bodies = new Map<string, unknown>();
   const reads = (jsonFlags[args[0] as Action] ?? []).filter(flag => given.has(flag));
   if (reads.filter(flag => given.get(flag) === '@-').length > 1) throw new Error('Only one JSON flag can read stdin.');
   for (const flag of reads) bodies.set(flag, await readJson(flag, given.get(flag)!, io.stdin));
   const command = sellingArguments(args, bodies);
   if (command.madeRequestId) io.notice(`Request ID ${command.madeRequestId}. To retry this same change, add --request-id ${command.madeRequestId}.`);
-  return client.sellingOperation(command.operation, command.input);
+  if (command.operation !== 'seller_listings') return client.sellingOperation(command.operation, command.input);
+  // Before the request, so a connection that may not read them still learns where API listings are.
+  if (!io.json) io.notice(apiListingsHelp);
+  const result = await client.sellingOperation(command.operation, command.input), read = apiListingsSchema.safeParse(result);
+  if (!read.success) return result;
+  const names = read.data.listings.map(({ id, name }) => `${name} (${id})`);
+  if (!io.json && names.length) io.notice(`API listings in this workspace that don't sell products yet: ${names.join(', ')}`);
+  return io.json ? { ...read.data, apiListings: apiListingsHelp } : result;
 }
+
+const signedOut = [NotLoggedInError, AccessEndedError, CredentialSourceError];
+function errorCode(error: Error, unreachable: boolean) {
+  if (unreachable) return 'UNAVAILABLE';
+  if (signedOut.some(type => error instanceof type)) return 'UNAUTHORIZED';
+  // What is left was refused here, before anything was sent.
+  if (!(error instanceof ToolClientError)) return 'INVALID_INPUT';
+  const said = z.looseObject({ error: z.string().regex(/^[A-Z_]{1,80}$/) }).safeParse(error.response);
+  return said.success ? said.data.error : error.status === 401 ? 'UNAUTHORIZED' : 'REQUEST_FAILED';
+}
+/** An error as JSON for --json, with where API listings are when that is what was asked for. */
+export const sellingJsonError = (error: Error, message: string, unreachable: boolean, args: readonly string[]) =>
+  JSON.stringify({ error: errorCode(error, unreachable), message, ...(['list', undefined].includes(args[0]) ? { apiListings: apiListingsHelp } : {}) });

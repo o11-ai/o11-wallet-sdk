@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.120
+
+- `o11 selling`, its help and `o11 selling list` say first that API listings are managed with `o11-provider`, how to get it and how to sign in, also when this connection may not manage selling. `o11 selling` alone lists.
+- `o11 selling block` asks for `--reason` before it sends anything, and `o11 selling ... --json` prints errors as JSON.
+
 ## 0.1.119
 
 - When o11 has replaced a tool, a call, quote or inspect of it fails with `TOOL_REPLACED`. Nothing runs and nothing is charged. The error's `replacement` names the tool to use instead, with its price and what changes in the request. The CLI prints the same.
