@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.123
+
+- When a supplier raises a price above the one o11 showed, the first call fails with status `409`, `error` `CONFLICT` and `reason` `PRICE_RAISED`, unless your own maximum covers the new price. Nothing is sent, held or charged. The error gives both prices and a `nextAction`: send the same call again, raise your own maximum, or quote again. The CLI prints the same, with the flag to add.
+- The receipt of a call charged by quantity can give the listed price per unit (`billing.listedRate`). `billedMicros` stays the charge.
+
 ## 0.1.121
 
 - When the tool named by `TOOL_REPLACED` can't be called right now, `otherTools` lists other tools for the same operation that can.

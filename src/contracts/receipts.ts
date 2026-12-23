@@ -13,6 +13,11 @@ export { resultOutcomeSchema, providerResultOutcome, type ResultOutcome } from "
 export const receiptBillingSchema = z.object({
   basis: z.enum(["charged", "cached", "no_charge"]),
   note: z.string(),
+  /**
+   * Charged by quantity: the listed price per unit, with any fee per call, the call was admitted at. The supplier can bill
+   * a unit lower or higher (plan tiers, a minimum); `billedMicros` is the charge. Absent when the tool lists several prices.
+   */
+  listedRate: z.string().optional(),
   /** The provider charged more than the call's hold. The caller paid at most the hold; o11 reviews the price. */
   exceededHold: z.literal(true).optional(),
 });

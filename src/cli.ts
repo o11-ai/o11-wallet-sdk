@@ -57,6 +57,7 @@ import { itemsArguments, requestToolArguments, retryFileArguments } from './cli-
 import { browserLinks } from './browser-only.js';
 import { networkErrorCode } from './network-error.js';
 import { dryRunStop, takeDryRun } from './dry-run.js';
+import { raisedPrice, raisedPriceStep } from './raised-price.js';
 
 let command: string | undefined;
 let args: string[] = [];
@@ -385,6 +386,9 @@ function safeHttpError(error: ToolClientError) {
   if (code === 'FORBIDDEN' && (reason === 'WRITE_NOT_ALLOWED' || !reason && !args.includes('--allow-write')
     && message === 'Allow this agent to perform actions before continuing.'))
     return `${head} This tool writes. ${command === 'invoke' ? 'Set allowWrite to true in the request' : 'Rerun with --allow-write'} if that is intended.`;
+  // Nothing to check or recover: the wallet's message says what changed, that nothing was charged and what to send next.
+  const raised = raisedPrice(error.response);
+  if (raised && message) return `${head} ${message}${raisedPriceStep(raised, command)}`;
   if (reason === 'CUSTOMER_ACCOUNT_REQUIRED')
     return `${head} This tool needs your own provider account. Connect it with ${program} accounts connect PROVIDER --wait, then rerun with --credential-mode customer --connection ID.`;
   if (code === 'BUSY')
@@ -951,6 +955,7 @@ try {
         : cause instanceof ToolClientError ? safeHttpError(cause) : 'Submission outcome is uncertain. Inspect history before retrying; reuse this idempotency key.',
       ...(error instanceof PurchaseRequestError ? error.retry : { idempotencyKey: error.idempotencyKey }), ...(retryable !== undefined ? { retryable } : {}), ...(reason ? { reason } : {}),
       ...replacedTool(body),
+      ...raisedPrice(body),
       ...(code === 'BUSY' && cause instanceof ToolClientError ? { retryAfterSeconds: retryAfterSeconds(cause) } : {}),
       ...(cause instanceof ToolClientError ? fundingLinks(cause.response, walletOrigin) : {}),
       ...(purchase ? {} : errorReportHint(profileCli(), cause)) }));

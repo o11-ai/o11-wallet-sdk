@@ -193,8 +193,8 @@ function outputSummary(id: string, receipt: InvocationReceipt | undefined, idemp
     // Once billed, the charge is final and the hold is released; the original reservation would read as a second price.
     ...(receipt?.reservedMicros && receipt.reservedMicros !== '0' && receipt.billedMicros == null ? { reservedMicros: receipt.reservedMicros } : {}),
     supplierCostMicros: receipt?.supplierCostMicros ?? undefined,
-    // Says why a settled call cost $0 (a cached answer or a free call); absent from older servers.
-    ...(receipt?.billing && receipt.billing.basis !== 'charged' ? { billing: receipt.billing } : {}),
+    // Says why a settled call cost $0 (a cached answer or a free call), or the listed price per unit; absent from older servers.
+    ...(receipt?.billing && (receipt.billing.basis !== 'charged' || receipt.billing.listedRate) ? { billing: receipt.billing } : {}),
     ...(idempotencyKey && (!receipt || !settled(receipt) || receipt.state === 'unknown') ? { idempotencyKey } : {}),
     ...(receipt?.nextAction && ['request_approval', 'request_manager_review'].includes(receipt.nextAction) ? { nextAction: receipt.nextAction } : {}),
     ...(receipt?.state === 'awaiting_approval' && receipt.approval ? { message: receipt.message, approval: receipt.approval } : {}),
