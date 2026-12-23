@@ -56,7 +56,10 @@ export const toolReplacementSchema = z.object({
   /** Whether this caller can call `toolId` now. */
   available: z.boolean(),
   unavailableReason: z.string().optional(),
-  /** With no match: what the provider does sell, so a caller can judge for itself. */
+  /**
+   * With no match: what the provider does sell, so a caller can judge for itself. With a `toolId` that cannot be called
+   * now: other IDs of the replaced tool's own operation that can.
+   */
   otherTools: z.array(offeredTool).optional(),
 });
 export type ToolReplacement = z.infer<typeof toolReplacementSchema>;

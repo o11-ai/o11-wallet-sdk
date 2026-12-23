@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.121
+
+- When the tool named by `TOOL_REPLACED` can't be called right now, `otherTools` lists other tools for the same operation that can.
+
 ## 0.1.120
 
 - `o11 selling`, its help and `o11 selling list` say first that API listings are managed with `o11-provider`, how to get it and how to sign in, also when this connection may not manage selling. `o11 selling` alone lists.
