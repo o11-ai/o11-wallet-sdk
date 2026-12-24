@@ -123,8 +123,10 @@ export interface ToolDefinition {
     rates?: z.infer<typeof tariffRateSchema>[];
     rateAlternatives?: boolean;
     serviceFeeBps?: number;
-    /** `$0.01–$0.03 (avg $0.0233)` or `$0.01` (./price-range-text); set where the response read billed history. */
+    /** `$0.01–$0.03 (avg $0.0233)` or `$0.01` (./price-range-text), set where the response read billed history; or words alone, without the range fields, for a price that passes the provider's charge on (./charged-text). */
     priceText?: string;
+    /** The most a call can be charged, beside words without a range (./charged-text). */
+    chargeMaxMicros?: string;
     priceMinMicros?: string;
     priceMaxMicros?: string;
     priceAvgMicros?: string | null;

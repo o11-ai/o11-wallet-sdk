@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.128
+
+- A tool that passes on what the provider charges says so instead of showing "$1.00" for each unit: "What the provider charges for the call, up to $5.00", or that a quote shows the most it can cost. `o11 inspect` prints it, and `o11 inspect --json` has the most a call can be charged as `chargeMaxMicros` where the provider states it.
+
 ## 0.1.127
 
 - If a call is under way when o11 first reads a supplier's higher price and your own maximum covers it, the call isn't refused and its answer says so in `priceNotice`. Later calls pay the new price without it, and `invoke`, `o11.*` lists and `o11 batch` don't show it. `o11 call` prints it, also with `-o FILE`, for a large result and after waiting for the call. So it does now with `notice`, which says that a tool stops on a date.

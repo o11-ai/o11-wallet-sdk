@@ -136,7 +136,7 @@ export const compactDiscoverySchema = z.object({
       sampledRows: z.number().int().positive().optional(), rowsWithText: z.number().int().nonnegative().optional(),
       rating: z.number().min(0).max(1).optional(), ratings: z.number().int().positive().optional(),
     }).optional(),
-    usd_per_call: z.number().nonnegative().nullable(), price_text: z.string().nullable().optional(), no_key_needed: z.boolean(),
+    usd_per_call: z.number().nonnegative().nullable(), price_text: z.string().nullable().optional(), chargeMaxMicros: z.string().regex(/^\d+$/).optional(), no_key_needed: z.boolean(),
     score: z.number().nonnegative().nullable(), works: z.number().min(0).max(1).nullable(),
     samples: z.number().int().nonnegative().nullable(),
     usable_rate: z.number().min(0).max(1).nullable().optional(),
