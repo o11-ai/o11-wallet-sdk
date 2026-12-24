@@ -6,6 +6,7 @@ import { settingsOperationSchemas, type SettingsOperation } from "./contracts/se
 import {
   parseReceipt,
   balanceSchema,
+  callNotices,
   discoverySchema,
   compactDiscoverySchema,
   type InvocationReceipt,
@@ -566,8 +567,7 @@ export class ToolClient {
     // The call exists now, so a failed read returns its pending receipt rather than a resubmission hint.
     const waited = await this.invocationWait(receipt.id, { timeoutMs: remaining, holdSeconds: receipt.wait?.waitSeconds })
       .catch(() => undefined);
-    // Only the call's own answer says that its tool stops on a date; a later read of the call does not.
-    return { ...(waited?.receipt ?? receipt), ...(receipt.notice ? { notice: receipt.notice } : {}), idempotencyKey };
+    return { ...(waited?.receipt ?? receipt), ...callNotices(receipt), idempotencyKey };
   }
   async getInvocation(id: string) {
     const reference = invocationReferenceSchema.parse(id);

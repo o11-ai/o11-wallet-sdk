@@ -8,6 +8,7 @@ import { mediaWaitState } from './invocation-wait.js';
 import { cliRecoveryCommand, type RecoveryContext, inlineResultBytes, reserveOutputFile, resultPreview, saveLargeResult, spilledResult } from './cli-result-file.js';
 import { resultReadFields, resultPage, type ResultRead } from './contracts/result-delivery.js';
 import { receiptHit, type HitRule } from './contracts/call-first.js';
+import { callNotices } from './contracts/receipts.js';
 import { dollarsToMicros } from './cli-batch.js';
 import { hitRuleArgument, hitValue, noHitExitCode, usd } from './cli-hit.js';
 import { productionWalletOrigin } from './access-tokens.js';
@@ -193,6 +194,7 @@ function outputSummary(id: string, receipt: InvocationReceipt | undefined, idemp
     // Once billed, the charge is final and the hold is released; the original reservation would read as a second price.
     ...(receipt?.reservedMicros && receipt.reservedMicros !== '0' && receipt.billedMicros == null ? { reservedMicros: receipt.reservedMicros } : {}),
     supplierCostMicros: receipt?.supplierCostMicros ?? undefined,
+    ...receipt && callNotices(receipt),
     // Says why a settled call cost $0 (a cached answer or a free call), or the listed price per unit; absent from older servers.
     ...(receipt?.billing && (receipt.billing.basis !== 'charged' || receipt.billing.listedRate) ? { billing: receipt.billing } : {}),
     ...(idempotencyKey && (!receipt || !settled(receipt) || receipt.state === 'unknown') ? { idempotencyKey } : {}),
@@ -259,7 +261,7 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
           // The submit request may already have spent part of the wait; its receipt says how long a read can be held.
           const waited = await client.waitForInvocationResult(id, { timeoutMs: Math.max(1, options.timeoutMs - (Date.now() - started)),
             holdSeconds: original?.wait?.waitSeconds });
-          receipt = waited.receipt;
+          receipt = waited.receipt && { ...waited.receipt, ...original && callNotices(original) };
           outcome = waited.outcome;
         } catch (error) {
           // A definite refusal for an ID this command did not submit (none, or not this card's): waiting again cannot help.
@@ -305,7 +307,7 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
       : outcome && outcome !== 'completed' || receipt && unsuccessful(receipt) || options.hit !== undefined && !verdict ? 2 : 0;
     // Use the existing authorized status read even on servers predating result pages. Never invoke a provider here.
     if (options.page && receipt && !resume && settled(receipt) && (receipt.result != null || receipt.state === 'succeeded')) {
-      const info = { ...reference, shortId, ...judged, state: receipt.state, billedMicros: receipt.billedMicros, sandboxRuntime: receipt.sandboxRuntime, error: receipt.error };
+      const info = { ...reference, shortId, ...judged, state: receipt.state, billedMicros: receipt.billedMicros, sandboxRuntime: receipt.sandboxRuntime, ...callNotices(receipt), error: receipt.error };
       if (options.extraPaths.length || options.extraFinds.length) {
         const { resultPath, resultFind } = options.page;
         const selections = options.extraFinds.length

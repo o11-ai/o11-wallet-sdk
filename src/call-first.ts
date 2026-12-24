@@ -1,6 +1,6 @@
 import { callHit, isFinalCallState, type CallFirstResult, type callFirstSchema } from "./contracts/call-first.js";
 import { rateLimitedStep, waitingMessage } from "./contracts/invocation-lifecycle.js";
-import type { InvocationReceipt } from "./contracts/receipts.js";
+import { callNotices, type InvocationReceipt } from "./contracts/receipts.js";
 import type { z } from "zod";
 import type { InvocationWaitOptions, InvocationWaitResult } from "./invocation-wait.js";
 
@@ -50,9 +50,10 @@ export async function callFirstToEnd(client: CallFirstClient, request: CallFirst
     options.onPending?.(pending.id, index, waitingMessage(open?.receipt));
     // A failed read leaves the step pending; the call exists, so it is never sent again here.
     const waited = await client.waitForInvocationResult(pending.id, { timeoutMs: left, holdSeconds: pending.waitSeconds }).catch(() => undefined);
-    const receipt = waited?.receipt;
+    const finished = waited?.receipt, sent = steps.get(index)?.receipt;
+    const receipt = finished && { ...finished, ...(sent && typeof sent === "object" ? callNotices(sent) : {}) };
     // A call that can still finish (running, held, state unknown) is not a miss: the later steps stay unsent.
-    if (!receipt || waited.outcome !== "completed" || receipt.id !== pending.id || !isFinalCallState(receipt.state))
+    if (!receipt || waited?.outcome !== "completed" || receipt.id !== pending.id || !isFinalCallState(receipt.state))
       return { ...answer, ...merged() };
     if (typeof receipt.billedMicros === "string" && /^\d+$/.test(receipt.billedMicros)) fresh += BigInt(receipt.billedMicros);
     const verdict = callHit(receipt, pending.hit);

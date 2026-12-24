@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.127
+
+- If a call is under way when o11 first reads a supplier's higher price and your own maximum covers it, the call isn't refused and its answer says so in `priceNotice`. Later calls pay the new price without it, and `invoke`, `o11.*` lists and `o11 batch` don't show it. `o11 call` prints it, also with `-o FILE`, for a large result and after waiting for the call. So it does now with `notice`, which says that a tool stops on a date.
+- A call refused with `reason` `PRICE_RAISED` has no `shownPriceMicros` when the earlier price can't be worked out any more. `newPriceMicros` and `nextAction` are always there. A CLI before this version prints o11's message for such a refusal, but its JSON lacks `newPriceMicros`, `requiredMaxCostMicros` and `nextAction`.
+
 ## 0.1.126
 
 - An empty LeadsForge company preview now counts as nothing found, so a `callFirst` list goes on to its next step.

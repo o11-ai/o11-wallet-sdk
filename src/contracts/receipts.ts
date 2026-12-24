@@ -63,6 +63,8 @@ export const receiptSchema = z.object({
   review: z.string().optional(),
   /** The tool still works and stops on a date: what to use instead (tool-replacement.ts). On the answer of the call itself only. */
   notice: toolNoticeSchema.optional().catch(undefined),
+  /** The supplier raised its price and the call's own maximum covered it, so it wasn't refused for that. On the answer of the call itself only. */
+  priceNotice: z.string().optional(),
   /** awaiting_approval only: what a person must approve, where, and by when. */
   message: z.string().optional(),
   approval: z.object({ status: z.literal("pending"), expiresAt: z.iso.datetime(), url: z.url() }).optional(),
@@ -76,6 +78,8 @@ export const receiptSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 export type InvocationReceipt = z.infer<typeof receiptSchema>;
+/** What only the answer of the call itself says: its tool stops on a date, its price went up. A later read of the call does not. */
+export const callNotices = <N, P>({ notice, priceNotice }: { notice?: N; priceNotice?: P }) => ({ ...(notice ? { notice } : {}), ...(priceNotice ? { priceNotice } : {}) });
 export const spendingEligibilitySchema = z.object({
   mode: z.enum(["available", "free_only", "blocked"]),
   reason: z.enum(["wallet_inactive", "wallet_debt", "wallet_unfunded", "allowance_inactive", "allowance_unavailable", "allowance_exhausted", "allowance_exceeded", "hierarchy_invalid"]).optional(),
