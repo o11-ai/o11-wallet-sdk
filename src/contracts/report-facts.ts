@@ -23,11 +23,20 @@ export const reportInputShapeSchema = z.object({ fields: z.array(reportInputFiel
   /** Fields the schema does not declare. Counted, never named: a name can be anything the caller typed. */
   undeclared: z.number().int().nonnegative().default(0) });
 
+/** Why o11 left a backup out of a call, as staff read it. */
+export const skippedBackupReasons: Readonly<Record<string, string>> = {
+  price_unread: "its price couldn't be read", not_at_gateway: "no longer at its gateway", contract_on_hold: "its contract is on hold",
+  contract_unread: "its contract couldn't be read", above_hold: "would cost more than was set aside", request_not_carried: "can't carry the whole request",
+  account_not_set_up: "the o11 account it runs on isn't set up", not_counted: "couldn't be counted when the money was set aside",
+};
+/** A backup o11 left out of a call for a reason of its own, such as a price it could not read, and went on to the next. */
+export const skippedBackupSchema = z.object({ toolId: z.string().max(250), fault: z.string().max(40) });
 export const reportCallStaffSchema = z.object({
   /** Requests o11 sent for this call, when the route counted them. */
   attempts: z.number().int().nonnegative().optional(),
   /** The tool a failing route moved from and to, and how many times it moved. */
   fallback: z.object({ switches: z.number().int().nonnegative().optional(), from: z.string().max(250).optional(), to: z.string().max(250).optional() }).optional(),
+  skippedBackups: z.array(skippedBackupSchema).max(10).optional(),
   /** Its place in a route that tries several tools. */
   route: z.object({ callId: z.uuid(), step: z.number().int().nonnegative().optional() }).optional(),
   gateway: z.string().max(60).optional(),

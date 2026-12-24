@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.124
+
+- The SDK and the CLI work as before. Two published types each gain an optional field that isn't in any answer you get.
+- Some calls now get a limit or an end date when you name none: 100 reviews per place for the Google Maps reviews scraper, 25 results for TheirStack companies and jobs, one page of up to 10 profiles for the LinkedIn search by name, and today's date (UTC) as the end of an Ahrefs history. The quote and the receipt say so and name the field to set. A limit or date you send is never changed.
+- A refused request is explained better. For a field that takes either a list or a text, the message names the wrong entry and the values it can have.
+
 ## 0.1.123
 
 - When a supplier raises a price above the one o11 showed, the first call fails with status `409`, `error` `CONFLICT` and `reason` `PRICE_RAISED`, unless your own maximum covers the new price. Nothing is sent, held or charged. The error gives both prices and a `nextAction`: send the same call again, raise your own maximum, or quote again. The CLI prints the same, with the flag to add.

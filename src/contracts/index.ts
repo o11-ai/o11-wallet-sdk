@@ -5,6 +5,8 @@ export type InputAdjustment = {
   field: string;
   action: "normalized" | "dropped" | "clamped" | "unwrapped" | "mapped" | "renamed" | "defaulted";
   reason: string;
+  /** What the buyer reads in the quote and the receipt, where the change decides what the call costs. */
+  told?: string;
 };
 
 export { supplierPriceReferenceSchema, type SupplierPriceReference } from "./supplier-price-reference.js";
