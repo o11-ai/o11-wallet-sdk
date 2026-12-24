@@ -51,6 +51,9 @@ export const arrayOutputContracts = [
   // Lead ids are numbers; fullName is the string every returned lead carries.
   { toolIds: catalogToolIds("dropleads", "dropleads.people.search"), path: ["data", "leads"], rowFields: ["fullName"],
     sourceUrl: "https://dropleads.readme.io/reference" },
+  // LookalikesPreviewResponse, read 2026-12-24: `companies` with a name and domain each, beside `totalCount`.
+  { toolIds: catalogToolIds("leadsforge", "leadsforge.companies.lookalike.preview"), path: ["companies"], rowFields: ["domain"],
+    sourceUrl: "https://api.leadsforge.ai/public/swagger/doc.json" },
 ] as const;
 
 const resultRows = z.object({ results: z.array(z.object({ url: z.string().min(1) })) });

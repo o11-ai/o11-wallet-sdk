@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.126
+
+- An empty LeadsForge company preview now counts as nothing found, so a `callFirst` list goes on to its next step.
+
 ## 0.1.125
 
 - A pending receipt has `waitingFor` while its call waits for a provider that limits requests: a `reason`, `retryAt` and a `message` that says when o11 tries again and whether anything was charged. `o11 call` and `o11 first` print it.
