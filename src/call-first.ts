@@ -1,4 +1,5 @@
 import { callHit, isFinalCallState, type CallFirstResult, type callFirstSchema } from "./contracts/call-first.js";
+import { rateLimitedStep, waitingMessage } from "./contracts/invocation-lifecycle.js";
 import type { InvocationReceipt } from "./contracts/receipts.js";
 import type { z } from "zod";
 import type { InvocationWaitOptions, InvocationWaitResult } from "./invocation-wait.js";
@@ -8,8 +9,8 @@ export type CallFirstStepResult = CallFirstResult["steps"][number];
 export type CallFirstOptions = {
   /** Longest wait for the whole list, in milliseconds. 0 sends the list once and returns the first answer. */
   waitMs?: number;
-  /** A step is still running: its invocation id, before the client waits on it. */
-  onPending?: (invocationId: string, step: number) => void;
+  /** A step is still running: its invocation id, before the client waits on it, and what it waits for when the wallet says so. */
+  onPending?: (invocationId: string, step: number, waitingFor?: string) => void;
 };
 /** What the loop needs from a client: one call_first request, and a wait on one invocation. */
 export type CallFirstClient = {
@@ -43,10 +44,10 @@ export async function callFirstToEnd(client: CallFirstClient, request: CallFirst
     runId = pending?.runId ?? answer.runId ?? runId;
     const merged = () => { const all = [...steps.values()].sort((a, b) => a.step - b.step); return { key, ...(runId ? { runId } : {}), steps: all, billedMicros: total(all), newBilledMicros: fresh.toString() }; };
     if (answer.outcome !== "pending" || !pending) return { ...answer, ...merged() };
-    const index = answer.steps.find(step => step.outcome === "pending")?.step ?? pending.firstStep - 1;
+    const open = answer.steps.find(step => step.outcome === "pending"), index = open?.step ?? pending.firstStep - 1;
     const left = deadline - Date.now();
     if (left < 1) return { ...answer, ...merged() };
-    options.onPending?.(pending.id, index);
+    options.onPending?.(pending.id, index, waitingMessage(open?.receipt));
     // A failed read leaves the step pending; the call exists, so it is never sent again here.
     const waited = await client.waitForInvocationResult(pending.id, { timeoutMs: left, holdSeconds: pending.waitSeconds }).catch(() => undefined);
     const receipt = waited?.receipt;
@@ -57,7 +58,7 @@ export async function callFirstToEnd(client: CallFirstClient, request: CallFirst
     const verdict = callHit(receipt, pending.hit);
     steps.set(index, { step: index, tool: steps.get(index)?.tool ?? receipt.toolId,
       outcome: verdict.hit ? "hit" : receipt.state === "succeeded" ? "miss" : "error",
-      basis: verdict.basis, reason: verdict.reason, billedMicros: receipt.billedMicros,
+      basis: verdict.basis, reason: (pending.remaining.length ? rateLimitedStep(receipt) : undefined) ?? verdict.reason, billedMicros: receipt.billedMicros,
       // As the wallet answers: the hit's result sits at the top level only.
       receipt: verdict.hit ? { ...receipt, result: undefined } : receipt });
     const after = pending.remaining.map((_, offset) => pending.firstStep + offset);

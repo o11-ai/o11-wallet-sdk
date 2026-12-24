@@ -209,6 +209,7 @@ function outputSummary(id: string, receipt: InvocationReceipt | undefined, idemp
       ? { wait: { outcome: followup.wait.outcome, message: followup.wait.message,
         // Shown here only when it is not already the next command (a held call resumes after its approval).
         ...(followup.nextCommand ? {} : { resumeCommand: followup.wait.resumeCommand }) } } : {}),
+    ...(receipt?.waitingFor ? { waitingFor: receipt.waitingFor } : {}),
     nextCommand: followup.nextCommand,
     ...(receipt?.request ? { request: resultPreview(receipt.request) } : {}),
     outputFile,
@@ -254,6 +255,7 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
       else {
         try {
           if (original) progress?.pending(original.shortId ?? original.id);
+          if (original?.waitingFor) process.stderr.write(`o11: ${original.waitingFor.message}\n`);
           // The submit request may already have spent part of the wait; its receipt says how long a read can be held.
           const waited = await client.waitForInvocationResult(id, { timeoutMs: Math.max(1, options.timeoutMs - (Date.now() - started)),
             holdSeconds: original?.wait?.waitSeconds });

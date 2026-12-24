@@ -1,6 +1,28 @@
 import { z } from "zod";
 import { moneySchema } from "./money.js";
 
+/** `failure.codes` of a call that ended because its provider limits requests. */
+export const RATE_LIMITED = "RATE_LIMITED";
+
+/** A pending call that waits: for what, when o11 tries again, and one sentence to show. Never sent for a call that is running. */
+export const waitingForSchema = z.object({ reason: z.literal("rate_limit"), retryAt: z.iso.datetime(), message: z.string() });
+export type WaitingFor = z.infer<typeof waitingForSchema>;
+/** The sentence a pending receipt gives for its wait; undefined when the call is not known to wait. */
+export const waitingMessage = (receipt: unknown) => receipt && typeof receipt === "object"
+  ? waitingForSchema.safeParse((receipt as Record<string, unknown>).waitingFor).data?.message : undefined;
+
+export const skippedStepReason = "Skipped: the provider is limiting requests. Nothing was charged.";
+/**
+ * Why a list went past a step whose provider limits requests, read from the step's finished receipt; undefined for any other
+ * ending. The server and the SDK share it, so a step reads the same whether the list ran in one request or in several.
+ */
+export function rateLimitedStep(receipt: unknown): string | undefined {
+  if (!receipt || typeof receipt !== "object") return undefined;
+  const { state, billedMicros, failure } = receipt as Record<string, unknown>;
+  const codes = failure && typeof failure === "object" ? (failure as Record<string, unknown>).codes : undefined;
+  return state === "failed" && billedMicros === "0" && Array.isArray(codes) && codes.includes(RATE_LIMITED) ? skippedStepReason : undefined;
+}
+
 /** Short references remain card-scoped aliases; durable receipt IDs stay UUIDs. */
 export const invocationShortIdSchema = z.string().regex(/^[0-9a-fA-F]{8}$/);
 export const invocationReferenceSchema = z.union([z.uuid(), invocationShortIdSchema])
@@ -38,6 +60,8 @@ export const invocationLifecycleSchema = z.object({
   polling: z.object({ recommendedAfterMs: z.number().int().nonnegative() }).optional(),
   /** Pending calls: wait in get_invocation instead of polling on a timer; repeat only while still pending. */
   wait: z.object({ operation: z.literal("get_invocation"), waitSeconds: z.number().int().min(1).max(maxInvocationWaitSeconds) }).optional(),
+  /** Pending calls: why the call is not running right now, such as a provider that limits requests. A reason this client does not know is left out. */
+  waitingFor: waitingForSchema.optional().catch(undefined),
   completedAt: z.iso.datetime().nullable(),
   cancellation: z.object({ supported: z.boolean(), requested: z.boolean() }),
   nextAction: z.enum(["poll", "inspect_result", "request_approval", "request_manager_review", "none"]),

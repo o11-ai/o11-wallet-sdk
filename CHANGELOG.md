@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.125
+
+- A pending receipt has `waitingFor` while its call waits for a provider that limits requests: a `reason`, `retryAt` and a `message` that says when o11 tries again and whether anything was charged. `o11 call` and `o11 first` print it.
+- A step of a `callFirst` list that has another step after it no longer waits out a rate limit that cost nothing. Its `reason` says that it was skipped and that nothing was charged, and the list goes on at once. The last step and single calls wait as before.
+- `callFirst`'s `onPending` gets what the step waits for as a third argument.
+
 ## 0.1.124
 
 - The SDK and the CLI work as before. Two published types each gain an optional field that isn't in any answer you get.

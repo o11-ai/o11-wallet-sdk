@@ -148,7 +148,7 @@ export async function runFirst(client: FirstClient, values: string[], context: C
   const request = await firstRequest(parsed, read);
   const key = request.idempotencyKey ?? crypto.randomUUID();
   const result = await client.callFirst({ ...request, idempotencyKey: key, ...(request.runMaxMicros && !request.runId && context.runIdSupplied ? { runId: client.runId } : {}) }, { waitMs: parsed.timeoutMs,
-    onPending: (id, step) => process.stderr.write(`o11 first: step ${step} is still running as ${id}; waiting. If this command is stopped, run it again with --idempotency-key ${key}.\n`) })
+    onPending: (id, step, waitingFor) => process.stderr.write(`o11 first: step ${step} is still running as ${id}; waiting. ${waitingFor ? `${waitingFor} ` : ''}If this command is stopped, run it again with --idempotency-key ${key}.\n`) })
     .catch((error: unknown) => {
       // A wallet from before call_first answers 404 before anything runs.
       if (error instanceof ToolCallError && error.cause instanceof ToolClientError && error.cause.status === 404)
