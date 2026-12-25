@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sellerIdSchema } from "./purchases.js";
+import { sellerDomainInputSchema } from "./seller-domain.js";
 
 /**
  * Selling on o11 without a browser: the same listings, orders, buyers and payouts the seller pages show, for agents
@@ -30,6 +31,7 @@ export const sellingReadSchemas = {
   seller_orders: z.strictObject({ id, orderId: z.uuid().optional(), all: z.boolean().optional(), cursor }),
   seller_buyers: z.strictObject({ id, cursor }),
   seller_payouts: z.strictObject({ statementId: z.uuid().optional() }),
+  seller_domain: sellerDomainInputSchema,
   seller_activity: z.strictObject({
     providerId: z.string().refine(value => /^[a-z0-9][a-z0-9._-]{0,99}$/.test(value), "Provider not found"),
     view: z.enum(["changes", "analytics", "failed_calls"]),
@@ -53,6 +55,7 @@ export const sellingWriteSchemas = {
   verify_listing: z.strictObject({ id }),
   submit_listing: z.strictObject({ id, hash: z.string().refine(value => /^[a-f0-9]{64}$/.test(value), "Send draftHash from seller_listing") }),
   sync_payouts: z.strictObject({}),
+  check_domain: sellerDomainInputSchema,
 };
 export const sellingAdminSchemas = {
   pause_listing: z.strictObject({ id, paused: z.boolean() }),
@@ -73,6 +76,7 @@ export const sellingOperationDescriptions: Record<SellingOperation, string> = {
   seller_orders: "A listing's open orders (all: true for finished ones); with orderId, one order with its version and allowed actions.",
   seller_buyers: "A listing's buyers and whether each is blocked.",
   seller_payouts: "Payout account state, terms, statements (newest first) and unpaid sales; with statementId, that statement's lines.",
+  seller_domain: "This workspace's verified domains, its code and the three places for it (one is enough). Optional: buyers then see a check mark with the domain. domain shows another the seller owns.",
   seller_activity: "An API listing's watched-file changes, or analytics and failed calls for 7, 30 or 90 days.",
   seller_link: "A seller page link for the person: payout setup or the Stripe dashboard, listing secrets, or a listing's page. Nothing changes.",
   create_listing: "Start a listing with its ID, name and https website. Then verify the website, save a setup and offers, test, and submit.",
@@ -81,6 +85,7 @@ export const sellingOperationDescriptions: Record<SellingOperation, string> = {
   verify_listing: "Check the website file or tag that proves this workspace runs the listing's website.",
   submit_listing: "Send the draft for o11 review, with the draftHash you checked. Refused while steps are missing.",
   sync_payouts: "Read the payout account's state from Stripe now.",
+  check_domain: "Look for the code on a domain now: website file, home page tag, DNS record. Says what was found, or why not. Without domain it checks the next one.",
   pause_listing: "Pause new sales on a listing, or resume them. Existing purchases continue.",
   delete_listing: "Delete a listing that was never approved, remove one offer (offerId), or drop the unsent draft (draft). Only when the person asked; needs confirm: true.",
   change_order: "Act on one order as the Orders page does: quote, accept, decline, deliver, cancel, refund or reply. Read it first for its version and actions; refunds return money to the buyer.",

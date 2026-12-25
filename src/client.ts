@@ -306,11 +306,14 @@ export class ToolClient {
   }
   /** @deprecated Use findTools. */
   async discover(query: string, options?: { cursor?: string; provider?: string; limit?: number }) { return this.findTools(query, options); }
-  /** A route's definition also carries `route`: its inputs, options, providers and price. The definition schema would drop it. */
+  /**
+   * A route's definition also carries `route`: its inputs, options, providers and price. `seller.domainVerified` is the
+   * domain the seller showed is theirs, and says nothing about quality. The definition schema would drop both.
+   */
   async inspect(id: string) {
     const raw = await this.call("inspect", { id });
-    const route = z.object({ route: z.json() }).safeParse(raw);
-    return { ...toolDefinitionSchema.parse(raw), ...(route.success ? { route: route.data.route } : {}) };
+    const route = z.object({ route: z.json() }).safeParse(raw), seller = z.object({ seller: z.object({ domainVerified: z.string() }) }).safeParse(raw);
+    return { ...toolDefinitionSchema.parse(raw), ...(route.success ? { route: route.data.route } : {}), ...(seller.success ? seller.data : {}) };
   }
   async findToolsCompact(query: string, options?: { cursor?: string; provider?: string; limit?: number }) {
     const input = publicOperationSchemas.find_tools.parse({ query, ...options, format: "compact" });

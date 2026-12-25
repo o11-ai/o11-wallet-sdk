@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.129
+
+- A seller can show that a domain is theirs. `o11 selling domain` gives the workspace's verified domains, its code and the places for it, and `o11 selling check-domain` looks for the code now. `--use DOMAIN` names another domain the seller owns. Listing and selling work without it.
+- `inspect` gives `seller.domainVerified` for a tool whose seller showed that the website's domain is theirs. It says who the seller is, not how good the tool is.
+
 ## 0.1.128
 
 - A tool that passes on what the provider charges says so instead of showing "$1.00" for each unit: "What the provider charges for the call, up to $5.00", or that a quote shows the most it can cost. `o11 inspect` prints it, and `o11 inspect --json` has the most a call can be charged as `chargeMaxMicros` where the provider states it.

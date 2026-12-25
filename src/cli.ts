@@ -781,7 +781,7 @@ try {
         const { id, detailed } = inspectArguments(args);
         const tool = await client.inspect(id);
         const invocation = namedInvocation ?? recoveryInvocation;
-        result = detailed ? tool : { ...compactInspection(tool, { profile, cardId, invocation }), ...("route" in tool ? { route: tool.route } : {}) };
+        result = detailed ? tool : { ...compactInspection(tool, { profile, cardId, invocation }), ...("route" in tool ? { route: tool.route } : {}), ...("seller" in tool ? { seller: tool.seller } : {}) };
         break;
       }
       case 'search': result = await client.searchTools(searchArguments(args)); break;
