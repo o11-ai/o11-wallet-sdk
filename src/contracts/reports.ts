@@ -69,8 +69,12 @@ export const reportInvocationSchema = z.object({ id: z.uuid(), shortId: invocati
   error: z.string().max(1000).nullable().optional(), upstreamStatus: z.string().regex(/^\d{3}$/).optional(),
   /** When a runner first took the call and when it ended; `durationMs` is from admission to the end, waiting included. */
   startedAt: z.iso.datetime().optional(), finishedAt: z.iso.datetime().optional(), durationMs: z.number().int().nonnegative().optional(),
-  /** The caller's own maximum, the listed price and what it is charged per, as admitted. `reservedMicros` is the quoted hold. */
-  maxCostMicros: z.string().regex(/^\d+$/).optional(), listedMicros: z.string().regex(/^\d+$/).optional(), priceBasis: z.string().max(60).optional(),
+  /**
+   * The most the call could charge, the listed price and what it is charged per, as admitted. `reservedMicros` is the quoted hold.
+   * With no maximum from the caller, `maxCostMicros` is what the wallet and card could still spend.
+   */
+  maxCostMicros: z.string().regex(/^\d+$/).optional(), /** Whether the caller set that maximum. Absent when o11 did not record it. */ callerSetMaximum: z.boolean().optional(),
+  listedMicros: z.string().regex(/^\d+$/).optional(), priceBasis: z.string().max(60).optional(),
   /** What made the call: cli, mcp_oauth, api_key or website, and the agent app when it named itself. */
   client: z.string().max(40).optional(), clientApp: z.string().max(40).optional(),
   staff: reportCallStaffSchema.optional() });
@@ -99,6 +103,8 @@ export const reportEvidenceSchema = z.object({ cause: reportCauseSchema.optional
   requests: z.array(reportRequestSchema).default([]), client: reportClientSchema.optional(),
   /** The page website feedback was sent from. */
   page: reportPageContextSchema.optional(),
+  /** Filed since people were told that staff can read the words of their searches (session-steps.ts). Not in a reporter's view. */
+  searchWords: z.literal(true).optional(),
   /** Why o11 filed an automatic report. Staff only: it can count other workspaces. */
   staff: reportFilingSchema.optional() });
 export const reportSummarySchema = z.object({ id: z.uuid(), kind: reportKindSchema, status: reportStatusSchema,
@@ -131,6 +137,11 @@ export const reportAdminUpdateSchema = z.strictObject({ action: z.literal('repor
   .refine(value => !['resolved', 'dismissed'].includes(value.status) || !!value.publicResolution && !!value.outcome && value.outcome !== 'none',
     { message: 'A closed report needs a public explanation and outcome.', path: ['publicResolution'] });
 export const reportAdminGetSchema = getReportSchema.extend({ action: z.literal('report.get') });
+/** Staff only: the reporter's session, how each failed call ran, and how far the failure goes (report-session.ts). */
+export const reportAdminSessionSchema = z.strictObject({ action: z.literal('report.session'), id: z.uuid() });
+/** Staff only, one at a time, and audited: what one call or refused request in the report really held. */
+export const reportAdminContentSchema = z.strictObject({ action: z.literal('report.content'), id: z.uuid(), callId: z.uuid().optional(), requestId: z.uuid().optional() })
+  .refine(value => !!value.callId !== !!value.requestId, { message: 'Name one callId or one requestId.', path: ['callId'] });
 export const reportGroupings = ['cause', 'tool', 'code'] as const;
 /** Staff only. `cause` is one refusal or provider status on one tool; `tool` and `code` are wider. */
 export const reportAdminGroupsSchema = z.strictObject({ action: z.literal('report.groups'), by: z.enum(reportGroupings).default('cause'),
@@ -144,7 +155,7 @@ export const reportGroupPageSchema = z.object({ total: z.number().int().nonnegat
     reports: z.array(z.object({ id: z.uuid(), revision: z.number().int().positive(), status: reportStatusSchema,
       organizationId: z.string(), workspaceName: z.string().nullable() })) })) });
 export const reportAdminInputSchema = z.discriminatedUnion('action', [reportAdminListSchema, reportAdminGroupsSchema,
-  reportAdminGetSchema, reportAdminUpdateSchema]);
+  reportAdminGetSchema, reportAdminSessionSchema, reportAdminContentSchema, reportAdminUpdateSchema]);
 export const reportOperationSchemas = { create_report: createReportSchema, get_report: getReportSchema,
   list_reports: listReportsSchema, add_report_info: addReportInfoSchema };
 /** The least a report needs, said in one line wherever a request is refused. */

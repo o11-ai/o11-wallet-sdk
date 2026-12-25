@@ -31,7 +31,7 @@ const hitArgument = (row: NonNullable<ProvidersResult['providers']>[number]) =>
 export function providersTable(result: ProvidersResult) {
   const rows = result.providers?.length
     ? [['TOOL', 'PRICE', 'BILLS MISS', 'HIT RATE', 'MEDIAN', 'CALLS', 'LAST OK', 'AVAILABLE', 'ACCEPTS', 'HIT RULE'],
-      ...result.providers.map(row => [row.toolId, row.billing ?? row.priceText ?? '-', row.billsMiss == null ? '-' : row.billsMiss ? 'yes' : 'no',
+      ...result.providers.map(row => [row.toolId, row.billing ?? row.priceText ?? '-', row.billsMiss === undefined ? '-' : row.billsMiss === null ? 'unknown' : row.billsMiss ? 'yes' : 'no',
         percent(row.hitRate), number(row.medianSeconds, ' s'), number(row.calls), number(row.daysSinceLastSuccess, ' d ago'),
         row.available ? 'yes' : `no${row.unavailableReason ? ` (${row.unavailableReason})` : ''}`, [...row.accepts ?? [], ...Object.entries(row.fixed ?? {}).map(([name, value]) => `${name}=${JSON.stringify(value)}`)].join(', ') || '-', hitArgument(row)])]
     : [['CAPABILITY', 'PROVIDERS', 'DESCRIPTION'],
@@ -39,6 +39,7 @@ export function providersTable(result: ProvidersResult) {
   const widths = rows[0]!.map((_, column) => Math.max(...rows.map(row => row[column]!.length)));
   return [...(result.capability ? [result.capability] : []),
     ...rows.map(row => row.map((cell, column) => column === row.length - 1 ? cell : cell.padEnd(widths[column]!)).join('  ')),
+    ...(result.providers ?? []).flatMap(row => row.priceNotice ? [`${row.toolId}: ${row.priceNotice}`] : []),
     ...(result.providers ?? []).flatMap(row => row.hitNote ? [`${row.toolId}: ${row.hitNote}`] : []),
     ...(result.note ? [result.note] : [])].join('\n');
 }

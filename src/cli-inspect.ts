@@ -220,6 +220,7 @@ export function compactInspection(tool: ToolDefinition, selection: Selection) {
       ...(price.basis === 'variable' && price.tariff?.label ? { label: price.tariff.label } : {}),
       ...(price.supplierQuoteAtExecution ? { supplierQuoteAtExecution: true } : {}),
       ...(billingIssue ? { unavailable: billingIssue } : {}),
+      ...(price.notice ? { notice: price.notice } : {}),
     },
     ...(Object.keys(input).length ? { input } : {}),
     ...(fields.length ? { fields } : {}),

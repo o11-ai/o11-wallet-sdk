@@ -88,6 +88,6 @@ export const sellingOperationDescriptions: Record<SellingOperation, string> = {
   check_domain: "Look for the code on a domain now: website file, home page tag, DNS record. Says what was found, or why not. Without domain it checks the next one.",
   pause_listing: "Pause new sales on a listing, or resume them. Existing purchases continue.",
   delete_listing: "Delete a listing that was never approved, remove one offer (offerId), or drop the unsent draft (draft). Only when the person asked; needs confirm: true.",
-  change_order: "Act on one order as the Orders page does: quote, accept, decline, deliver, cancel, refund or reply. Read it first for its version and actions; refunds return money to the buyer.",
+  change_order: "Act on one order: quote, accept, decline, deliver, cancel, refund or reply. Read it first for its version and actions; refunds return money to the buyer.",
   block_buyer: "Block a buyer from new purchases with a reason, or unblock them.",
 };

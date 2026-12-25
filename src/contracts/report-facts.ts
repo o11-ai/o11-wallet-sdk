@@ -10,7 +10,7 @@ import { z } from 'zod';
 export const reportInputTypes = ['string', 'number', 'boolean', 'array', 'object', 'null'] as const;
 /**
  * One field the tool's own schema declares. `size` is characters of text, items of a list or keys of an object. `value`
- * is kept only for a boolean and for an option the schema lists; no other input value is ever stored.
+ * is kept only for a boolean and for an option the schema lists; the report holds no other input value.
  */
 export const reportInputFieldSchema = z.object({ name: z.string().max(100), in: z.enum(['path', 'query', 'body']),
   type: z.enum(reportInputTypes), size: z.number().int().nonnegative().optional(),
@@ -51,6 +51,10 @@ export const reportCallStaffSchema = z.object({
 export const reportRequestStaffSchema = z.object({
   /** The typed refusal reason beneath the public code, and o11's own message with the caller's input masked. */
   reason: z.string().max(80).optional(), message: z.string().max(500).optional(),
+  /** Why o11 couldn't serve the tool: the reason saved where it is held, which the caller is never told. */
+  cause: z.string().max(500).optional(),
+  /** The tool the refusal named to call instead. */
+  alternativeToolId: z.string().max(250).optional(),
   clientApp: z.string().max(40).optional(), durationMs: z.number().int().nonnegative().optional(),
   input: reportInputShapeSchema.optional() });
 
@@ -63,7 +67,14 @@ export const reportFilingSchema = z.object({ trigger: z.enum(reportTriggers), re
 export const reportPageContextSchema = z.object({ path: z.string().max(300), appVersion: z.string().max(60).optional(),
   browser: z.string().max(80).optional(), screen: z.string().max(40).optional(),
   /** References of server errors this page received, which name the same error in o11's logs. */
-  errorIds: z.array(z.uuid()).max(5).default([]) });
+  errorIds: z.array(z.uuid()).max(5).default([]),
+  /**
+   * Every failed attempt behind those errors, oldest first: a page that retries gets a new reference each time, and o11's own
+   * report may hold an earlier one. `path` is the API procedure, never an address.
+   */
+  errors: z.array(z.object({ id: z.uuid(), path: z.string().max(100).optional(), at: z.iso.datetime() })).max(20).optional(),
+  /** Pages opened and named actions before the feedback, oldest first: names and times, never what was typed or clicked on. */
+  trail: z.array(z.object({ at: z.iso.datetime(), event: z.string().max(60).optional(), path: z.string().max(300).optional() })).max(50).optional() });
 
 export type ReportInputShape = z.infer<typeof reportInputShapeSchema>;
 export type ReportCallStaff = z.infer<typeof reportCallStaffSchema>;

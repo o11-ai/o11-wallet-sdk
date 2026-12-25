@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.130
+
+- `billsMiss` in the providers answer is `null` more often: whenever it isn't certain that a call that finds nothing is free or billed, such as when a backup may answer. The table of `o11 providers` says `unknown` for it, where it printed `-`.
+- A reported call says in `callerSetMaximum` whether you set its maximum. With none, `maxCostMicros` is what the wallet and card could still spend.
+- With usage telemetry on, the CLI sends the operating system's name with its wallet requests, so a failure on one system can be told apart.
+
 ## 0.1.129
 
 - A seller can show that a domain is theirs. `o11 selling domain` gives the workspace's verified domains, its code and the places for it, and `o11 selling check-domain` looks for the code now. `--use DOMAIN` names another domain the seller owns. Listing and selling work without it.

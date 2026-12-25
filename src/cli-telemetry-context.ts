@@ -6,6 +6,8 @@ import { withMcpClient, type AgentHost } from "./agent-host.js";
  * nothing unless it is the CLI and telemetry is enabled.
  */
 export const installIdHeader = "x-o11-install-id";
+/** The operating system, as Node names it (darwin, linux, win32): the same command fails differently on each. */
+export const systemHeader = "x-o11-cli-os";
 
 let enabled: boolean | undefined, installId: string | undefined;
 /** Tell the wallet to omit intent even when a caller explicitly tags a sample. SDK library use leaves this unset. */
@@ -84,7 +86,7 @@ export function taskHeaders(wallet: URL): Record<string, string> {
 /** `x-o11-install-id`, the agent host and, under `o11 mcp`, the agent's name for a wallet request, or nothing when telemetry is off. */
 export function telemetryHeaders(): Record<string, string> {
   if (enabled === false) return { DNT: "1" };
-  return { ...(installId ? { [installIdHeader]: installId } : {}),
+  return { ...(installId ? { [installIdHeader]: installId } : {}), ...(enabled ? { [systemHeader]: process.platform } : {}),
     ...(agentHost ? { [agentHostHeader]: agentHost.host, [agentHostRawHeader]: agentHost.raw } : {}),
     ...(mcpClient ? { [mcpClientHeader]: mcpClient } : {}) };
 }

@@ -270,6 +270,8 @@ export const providerRowSchema = z.object({
   billing: z.string().optional(),
   /** true: a call that finds nothing is still billed. null: not known. */
   billsMiss: z.boolean().nullable().optional(),
+  /** What changed about the price lately: "An empty answer now costs $0.01. It was free until December 23, 2026." */
+  priceNotice: z.string().optional(),
   calls: z.number().int().optional(),
   successRate: z.number().nullable().optional(),
   hitRate: z.number().nullable().optional(),
