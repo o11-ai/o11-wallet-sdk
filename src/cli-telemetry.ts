@@ -1,6 +1,6 @@
 import { isatty } from "node:tty";
 import { reportFlagNames } from './cli-report-arguments.js';
-import { installIdSync, installTrackingEnabled, loginSetupCode, reportOrigin } from "./cli-install.js";
+import { explicitSetupCode, setupStart, installIdSync, installTrackingEnabled, loginSetupCode, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
 import { disableCliTelemetry, lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
 import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, ostackFailureProperties, runEnvironment, subcommandName, telemetryEvent,
@@ -43,6 +43,14 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   const reporting = command === 'report' || command === 'feedback';
   const flags = flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));
   let environment: Properties = {}, agent: AgentHost | undefined;
+  let setupCheck: { status: string; at: number } | undefined;
+  function setupProperties(): Properties {
+    if (state.command !== "setup") return {};
+    const now = setupCheck?.at ?? Date.now(), start = setupStart(now), code = explicitSetupCode();
+    if (!start && !code) return {};
+    return { ...(setupCheck ? { setup_status: setupCheck.status } : {}), ...(code ? { setup_code: code } : {}),
+      ...(start ? { setup_started_at_s: start, setup_elapsed_ms: now - start * 1000 } : {}) };
+  }
   const commandEvent = (exitCode: number): SpooledEvent => {
     const last = lastWalletResponse, client = notedMcpClient();
     // `o11 mcp`: the agent's own name, when neither its environment nor the process tree named it.
@@ -64,6 +72,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
       // topup: limits read, link handed out, paid, still pending, failed, or no checkout (cli-topup-telemetry.ts).
       ...topUpOutcomeProperties(state.command),
       // Whether that agent loads o11's default block and has the o11 skill (default-instructions.ts): a word and a boolean, never a file.
+      ...setupProperties(),
       ...defaultBlockProperty(host?.host),
     });
   };
@@ -92,7 +101,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   function withOrigin(event: SpooledEvent): SpooledEvent { return { ...event, origin: state.origin ?? reportOrigin() }; }
   const login = (event: string, extra: Properties) => {
     if (!enabled || !state.login?.attemptId) return;
-    appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, login_attempt_id: state.login.attemptId, login_step: state.login.step, ...(state.login.setupCode ? { setup_code: state.login.setupCode } : {}), method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
+    const start = setupStart();
+    appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, ...(start ? { setup_started_at_s: start } : {}), login_attempt_id: state.login.attemptId, login_step: state.login.step, ...(state.login.setupCode ? { setup_code: state.login.setupCode } : {}), method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
       ...extra }))]);
   };
   return {
@@ -114,6 +124,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     ostackFailed(code: string) { state.error = ostackFailureProperties(code); },
     /** This process hands over to the updated CLI, which records the same command itself. */
     autoUpdate() { state.autoUpdate = true; },
+    setupChecked(status: string) { setupCheck = { status, at: Date.now() }; },
     loginStarted(method: LoginMethod, step: LoginStep = "single") {
       state.login = { method, step, attemptId: enabled ? crypto.randomUUID() : undefined, setupCode: enabled ? loginSetupCode() : undefined, started: performance.now() };
       login("cli_login_started", {});

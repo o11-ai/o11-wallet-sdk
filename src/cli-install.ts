@@ -11,7 +11,7 @@ import { credentialDirectory } from "./config.js";
  * and processor are sent once per version; sign-in links the ID to the account. Each command also records what ran
  * (cli-telemetry.ts): the command and subcommand, flag names (never their values), exit code, duration, the class of any
  * error with the wallet's status, error code and request IDs, how the CLI was signed in, and whether it ran in CI, a
- * terminal or a coding agent. Never arguments, tool inputs or results, files, keys or email addresses.
+ * terminal or a coding agent. Timed setups also include the start second, elapsed time, setup code and check result. Never arguments, tool inputs or results, files, keys or email addresses.
  * DO_NOT_TRACK=1 or O11_TELEMETRY=0 turns all of it off: no install ID header, no spool file, no events.
  */
 export function installTrackingEnabled(env: Record<string, string | undefined> = process.env) {
@@ -43,19 +43,28 @@ export function installIdSync() {
 }
 export async function installId() { return installIdSync(); }
 
+/** The start second and install ID identify a setup across commands. Ignore stale or future clocks. */
+export function setupStart(now = Date.now()) {
+  const value = process.env.O11_SETUP_STARTED_AT;
+  if (!value || !/^\d{10}$/.test(value)) return undefined;
+  const elapsed = now - Number(value) * 1000;
+  return elapsed >= 0 && elapsed <= 7 * 86400_000 ? Number(value) : undefined;
+}
+
 /**
  * The setup code from a copied o11.ai prompt: O11_SETUP_CODE, or the one the installer saved. Attribution only, sent with
  * the install report and the sign-in link so the wallet can follow that copy to this account. Same rule as
  * @o11/tool-contracts/setup-code (not imported: the published CLI bundles a fixed list of contracts).
  */
+export function explicitSetupCode(value = process.env.O11_SETUP_CODE) {
+  const code = value?.trim().toLowerCase() ?? "";
+  return /^[a-z2-7]{6}$/.test(code) ? code : undefined;
+}
+
 export function loginSetupCode() {
-  const read = (value?: string) => {
-    const code = value?.trim().toLowerCase() ?? "";
-    return /^[a-z2-7]{6}$/.test(code) ? code : undefined;
-  };
-  const env = read(process.env.O11_SETUP_CODE);
+  const env = explicitSetupCode();
   if (env) return env;
-  try { return read(readFileSync(join(telemetryRoot(), "setup-code"), "utf8")); }
+  try { return explicitSetupCode(readFileSync(join(telemetryRoot(), "setup-code"), "utf8")); }
   catch { return undefined; }
 }
 export function reportOrigin() {
@@ -88,10 +97,10 @@ export async function reportInstall(version: string) {
 export async function linkInstall(baseUrl: string, apiKey: string, options: { profile?: string; reused?: boolean } = {}) {
   try {
     if (!installTrackingEnabled()) return;
-    const id = await installId(), setup = loginSetupCode();
+    const id = await installId(), setup = loginSetupCode(), start = setupStart();
     const marker = join(credentialDirectory(options.profile), "install-link");
     // A setup code still to send links again, even for an install linked before.
-    if (options.reused && !setup) {
+    if (options.reused && !setup && !start) {
       // The marker holds the install ID once linked, or `ID attempt EPOCH_MS` while a link is unanswered. A reused login
       // retries an unanswered link at most once a day, so a failing endpoint slows at most one `o11 login` per day.
       const [linked, attempt, at] = (await readText(marker)).split(" ");
@@ -100,7 +109,8 @@ export async function linkInstall(baseUrl: string, apiKey: string, options: { pr
     }
     const response = await fetch(`${walletOrigin(baseUrl)}/v1/cli/installs/link`, { method: "POST", redirect: "error",
       signal: AbortSignal.timeout(options.reused ? 1500 : 3000),
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ installId: id, ...(setup ? { setupCode: setup } : {}) }) });
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`,
+        ...(start ? { "X-O11-Setup-Started-At": String(start) } : {}) }, body: JSON.stringify({ installId: id, ...(setup ? { setupCode: setup } : {}) }) });
     await response.body?.cancel();
     // A refused or rate-limited link must not consume attribution or mark the install as linked.
     if (response.ok) {

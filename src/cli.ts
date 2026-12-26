@@ -714,6 +714,7 @@ try {
           const { verifyMcpBridge } = await import('./mcp.js');
           return verifyMcpBridge(profile, selectedCardId);
         } : undefined, setupDetails);
+        telemetry.setupChecked(checks.status);
         result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, ...(profile ? { profile } : {}), defaultInstructions: await defaultInstructions() };
         if (!checks.ready) process.exitCode = 2;
         break;

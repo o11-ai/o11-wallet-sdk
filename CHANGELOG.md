@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.133
+
+- Timed setup checks report elapsed time and readiness alongside login attempts. Set DO_NOT_TRACK=1 or O11_TELEMETRY=0 to disable analytics.
+
 ## 0.1.132
 
 - The smallest top-up is $10, where it was $5: `o11 topup`, paying with a saved card and auto-reload. An auto-reload saved with less now refills $10. `o11 topup` without an amount reads the current limits.
