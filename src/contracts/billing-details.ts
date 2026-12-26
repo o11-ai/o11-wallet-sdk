@@ -13,7 +13,7 @@ export const taxIdTypeLabels: Record<typeof taxIdTypes[number], string> = {
 const text = (max: number) => z.string().trim().max(max);
 const optionalText = (max: number) => text(max).optional().describe("Optional.");
 
-export const billingDetailsSchema = z.strictObject({
+const createBillingDetailsSchema = () => z.strictObject({
   legalName: text(200).min(1).describe("Company legal name."),
   address: z.strictObject({
     line1: text(200).min(1),
@@ -29,4 +29,6 @@ export const billingDetailsSchema = z.strictObject({
   }).nullable().optional().describe("null removes it."),
   invoiceEmail: z.email().max(254).nullable().optional().describe("Where invoices go; unset sends them to the workspace owner."),
 });
+// The billing form imports only the tax ID labels and values. Let it skip the validator.
+export const billingDetailsSchema = /* @__PURE__ */ createBillingDetailsSchema();
 export type BillingDetailsInput = z.infer<typeof billingDetailsSchema>;

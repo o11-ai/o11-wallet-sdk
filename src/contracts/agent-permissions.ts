@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { moneySchema } from "./index.js";
+import { moneySchema } from "./money.js";
 import { blockedToolIdsSchema } from "./card-blocks.js";
 import { cliSignInValue } from "./cli-sign-in.js";
 

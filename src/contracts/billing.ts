@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { moneySchema } from "./money.js";
+import { maximumTopUpCents, minimumTopUpCents } from "./top-up-limits.js";
 import { billingDetailsSchema } from "./billing-details.js";
 
 /**
@@ -12,7 +13,7 @@ import { billingDetailsSchema } from "./billing-details.js";
 const walletRef = z.uuid().describe("From list_wallets; optional when there is one.");
 const walletId = walletRef.optional();
 const requestId = z.uuid().describe("New UUID per change; reuse to retry, never applied twice.");
-const usdCents = z.number().int().min(500).max(100000).describe("US cents, 500 to 100000.");
+const usdCents = z.number().int().min(minimumTopUpCents).max(maximumTopUpCents).describe(`US cents, ${minimumTopUpCents} to ${maximumTopUpCents}.`);
 const positiveMoney = moneySchema.refine(value => BigInt(value) > 0n, "Enter an amount above zero");
 const cents = (min: number) => z.number().int().min(min).max(100000);
 const paymentMethodId = z.string().regex(/^pm_\w+$/).describe("From payment_methods.");

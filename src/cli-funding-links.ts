@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { maximumTopUpCents, minimumTopUpCents } from './contracts/top-up-limits.js';
 
 // The wallet adds addFundsUrl to INSUFFICIENT_BALANCE and dashboardUrl to a card limit only a person can raise
 // (public-api-errors.ts). A link is printed only when it is a plain http(s) address on the wallet this CLI uses.
@@ -18,7 +19,7 @@ export function fundingLinks(response: unknown, walletOrigin: string | undefined
   return { ...(addFundsUrl ? { addFundsUrl } : {}), ...(dashboardUrl ? { dashboardUrl } : {}) };
 }
 // The checkout amount the wallet suggests with a funding refusal (funding-advice.ts): whole cents within topup's limits.
-const suggestedAmount = z.object({ topUpAmountCents: z.number().int().min(500).max(100000) });
+const suggestedAmount = z.object({ topUpAmountCents: z.number().int().min(minimumTopUpCents).max(maximumTopUpCents) });
 const usd = (cents: number) => cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
 
 /** The next step for a 402 or a card limit, with the link to share with the person who can act on it. */

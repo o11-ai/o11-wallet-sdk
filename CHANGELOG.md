@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.132
+
+- The smallest top-up is $10, where it was $5: `o11 topup`, paying with a saved card and auto-reload. An auto-reload saved with less now refills $10. `o11 topup` without an amount reads the current limits.
+
+## 0.1.131
+
+- Bundlers can skip the billing validator when a page imports only tax ID types and labels. Billing inputs and validation rules stay the same.
+- Connection forms can load the amount validator without importing the rest of the tool schemas.
+
 ## 0.1.130
 
 - `billsMiss` in the providers answer is `null` more often: whenever it isn't certain that a call that finds nothing is free or billed, such as when a backup may answer. The table of `o11 providers` says `unknown` for it, where it printed `-`.

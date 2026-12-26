@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { publicOperationSchemas, stripeCheckoutUrlSchema } from "./contracts/public-api.js";
+import { maximumTopUpCents, minimumTopUpCents } from "./contracts/top-up-limits.js";
 import { accountOperationSchemas, accountRequestMaxWaitSeconds, accountRequestMinutes } from "./contracts/accounts.js";
 
 const topUpUsage = "Use o11 topup [AMOUNT|-a AMOUNT] [--no-open] [--request-id UUID] [--no-wait|--wait-ms MILLISECONDS]. Omit AMOUNT to read funding limits.";
@@ -34,7 +35,7 @@ export function topUpArguments(args: string[]) {
   if (cents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(topUpUsage);
   const amountCents = Number(cents);
   if (!publicOperationSchemas.topup.safeParse({ amountCents, requestId: requestId ?? "00000000-0000-4000-8000-000000000000" }).success)
-    throw new Error('Enter USD 5.00–1000.00 after rounding to the nearest cent.');
+    throw new Error(`Enter USD ${(minimumTopUpCents / 100).toFixed(2)}–${(maximumTopUpCents / 100).toFixed(2)} after rounding to the nearest cent.`);
   return { amountCents, noBrowser, requestId: requestId ?? crypto.randomUUID(), ...(noWait ? { noWait: true } : {}), ...(waitMs !== undefined ? { waitMs } : {}) };
 }
 

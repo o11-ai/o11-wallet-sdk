@@ -10,8 +10,7 @@ export type DomainProofKind = (typeof domainProofKinds)[number];
 /** Where a seller puts their code. The file and the tag count at the domain itself or its `www`, never at a subdomain. */
 export const sellerDomainFile = "/.well-known/o11-seller.txt", sellerDomainRecord = "_o11-seller";
 
-/** The only words a buyer sees or a screen reader says, always with the domain written out. */
-export const domainMark = (domain: string) => `Domain verified: ${domain}`;
+export { domainMark } from "./seller-domain-mark.js";
 
 /** Added for a seller whose domain another one shows too. */
 export const markWaitsText = "Another seller on o11 already shows this domain, so o11 looks at both before buyers see the mark on your listing.";
