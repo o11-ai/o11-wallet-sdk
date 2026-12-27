@@ -9,16 +9,17 @@ export const installIdHeader = "x-o11-install-id";
 /** The operating system, as Node names it (darwin, linux, win32): the same command fails differently on each. */
 export const systemHeader = "x-o11-cli-os";
 
-let enabled: boolean | undefined, installId: string | undefined;
+let enabled: boolean | undefined, installId: string | undefined, setupCode: string | undefined;
 /** Tell the wallet to omit intent even when a caller explicitly tags a sample. SDK library use leaves this unset. */
 export function disableCliTelemetry() { enabled = false; }
 /** The last wallet answer this process saw: cli_command reports its status and IDs, never its body. */
 export const lastWalletResponse: { status?: number; requestId?: string; callId?: string } = {};
 
 /** Called once by the CLI when telemetry is on, with its install ID (undefined when the ID file cannot be written). */
-export function useInstallId(id: string | undefined) {
+export function useInstallId(id: string | undefined, code?: string) {
   enabled = true;
   installId = id;
+  setupCode = code;
 }
 
 export const mcpClientHeader = "x-o11-mcp-client", mcpSessionHeader = "x-o11-mcp-session", agentHostHeader = "x-o11-agent-host",
@@ -78,9 +79,13 @@ export function useIntent(input: string | undefined) {
 }
 
 /** Only signed-in API requests opt in here. Login, telemetry and third-party URLs never receive a task summary. */
-export function taskHeaders(wallet: URL): Record<string, string> {
-  if (!enabled || !intent || wallet.origin !== "https://go.o11.ai") return {};
-  return { [INTENT_HEADER]: intent };
+export function taskHeaders(wallet: URL, operation?: string, input?: unknown): Record<string, string> {
+  if (!enabled || wallet.origin !== "https://go.o11.ai") return {};
+  // Only a marked check or sample belongs to the prompt, even if the shell kept O11_SETUP_CODE.
+  const setup = !!input && typeof input === "object" && (
+    (operation === "cards" && "setupObservation" in input && !!input.setupObservation) ||
+    (operation === "call" && "setupSample" in input && !!input.setupSample));
+  return { ...(intent ? { [INTENT_HEADER]: intent } : {}), ...(setup && setupCode ? { "x-o11-setup-code": setupCode } : {}) };
 }
 
 /** `x-o11-install-id`, the agent host and, under `o11 mcp`, the agent's name for a wallet request, or nothing when telemetry is off. */

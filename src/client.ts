@@ -153,7 +153,7 @@ export class ToolClient {
     let token = this.tokenProvider ? await this.tokenProvider.getAccessToken() : this.options.apiKey!;
     if (!token || /[\r\n]/.test(token)) throw new Error("The wallet token provider returned an invalid token");
     // The CLI's install ID when its usage telemetry is on (cli-telemetry-context.ts); empty for library use.
-    const tracking = { ...telemetryHeaders(), ...taskHeaders(this.baseUrl) };
+    const tracking = { ...telemetryHeaders(), ...taskHeaders(this.baseUrl, operation, input) };
     const send = () => (this.options.fetch ?? fetch)(
       new URL(`/v1/${operation}`, this.baseUrl),
       {

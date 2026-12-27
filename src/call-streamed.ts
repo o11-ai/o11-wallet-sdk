@@ -84,7 +84,7 @@ export async function streamToolCall(client: ClientParts, body: unknown, idempot
     token = client.tokenProvider ? await client.tokenProvider.getAccessToken() : client.apiKey!;
     if (!token || /[\r\n]/.test(token)) throw new Error("The wallet token provider returned an invalid token");
     return { Authorization: `Bearer ${token}`, "x-o11-run-id": client.runId, "x-o11-call-id": crypto.randomUUID(),
-      [cliVersionHeader]: sdkVersion, ...telemetryHeaders(), ...taskHeaders(client.baseUrl),
+      [cliVersionHeader]: sdkVersion, ...telemetryHeaders(), ...taskHeaders(client.baseUrl, "call", body),
       "Idempotency-Key": idempotencyKey, ...(client.customer ? { "X-Customer": client.customer } : {}) };
   };
   const renew = async () => {

@@ -1,6 +1,6 @@
 import { isatty } from "node:tty";
 import { reportFlagNames } from './cli-report-arguments.js';
-import { explicitSetupCode, setupStart, installIdSync, installTrackingEnabled, loginSetupCode, reportOrigin } from "./cli-install.js";
+import { explicitSetupCode, setupStart, installIdSync, installTrackingEnabled, loginSetupCode, reportInstall, reportOrigin } from "./cli-install.js";
 import { walletOrigin } from "./access-tokens.js";
 import { disableCliTelemetry, lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
 import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, ostackFailureProperties, runEnvironment, subcommandName, telemetryEvent,
@@ -36,7 +36,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   if (!enabled) disableCliTelemetry();
   const state: { command: string; subcommand?: string; phase: "parse" | "run"; error?: Properties; profileKind?: ProfileKind;
     runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { attemptId?: string; step: LoginStep; setupCode?: string; method: LoginMethod; started: number; auth?: LoginAuth } } =
-    { command: "other", phase: "parse", transport: "http" };
+    { command: "other", phase: "parse", transport: "http", origin: reportOrigin() };
   // A report's words are free text, so only the command's own flag names are kept.
   const valued = ['--profile', '--card', '--run-id', '--intent'];
   const command = argv.filter((value, index) => !value.startsWith('-') && !valued.includes(argv[index - 1] ?? '') && value !== 'wallet')[0];
@@ -78,7 +78,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   };
   if (enabled) {
     const id = (() => { try { return installIdSync(); } catch { return undefined; } })();
-    useInstallId(id);
+    useInstallId(id, explicitSetupCode());
     // A person types at a terminal (both ends a TTY); anything else without an agent is a script.
     agent = detectAgentHost(process.env, isatty(0) && isatty(1));
     environment = runEnvironment(process.env, { stdin: isatty(0), stdout: isatty(1) }, { version, standalone: compiledCli }, agent);
@@ -86,7 +86,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     noteAgentHost(agent);
     // After an auto-update hand-off the updated child records this command itself (auto_update: child), so the parent stays quiet.
     process.once("exit", code => {
-      if (state.autoUpdate || !id) return;
+      if (state.autoUpdate || !id || !state.origin) return;
       appendSpoolSync([withOrigin(commandEvent(code))]);
       flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
     });
@@ -98,9 +98,9 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     } catch { return {}; } // Never fails the command it describes.
   }
   // A profile on a preview or local wallet reports there, not to production.
-  function withOrigin(event: SpooledEvent): SpooledEvent { return { ...event, origin: state.origin ?? reportOrigin() }; }
+  function withOrigin(event: SpooledEvent): SpooledEvent { return { ...event, origin: state.origin }; }
   const login = (event: string, extra: Properties) => {
-    if (!enabled || !state.login?.attemptId) return;
+    if (!enabled || !state.origin || !state.login?.attemptId) return;
     const start = setupStart();
     appendSpoolSync([withOrigin(telemetryEvent(event, { ...environment, ...(start ? { setup_started_at_s: start } : {}), login_attempt_id: state.login.attemptId, login_step: state.login.step, ...(state.login.setupCode ? { setup_code: state.login.setupCode } : {}), method: state.login.method, ...(state.login.auth ? { auth: state.login.auth } : {}),
       ...extra }))]);
@@ -110,9 +110,15 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     /** The command as parsed: allow-listed name and subcommand only. */
     command(command: string | undefined, args: string[]) {
       state.command = commandName(command, known);
+      // Resolve the sign-in target before either step writes its first event.
+      if (command === "login" && args.includes("--server")) {
+        const index = args.indexOf("--server");
+        state.origin = index === args.lastIndexOf("--server") ? reportOrigin(args[index + 1] ?? "") : undefined;
+      }
       state.subcommand = state.command === "other" ? undefined : subcommandName(state.command, args[0]);
       if (state.command === "mcp") state.transport = "mcp_stdio";
     },
+    reportInstall() { return reportInstall(version, state.origin && reportOrigin(state.origin)); },
     /** Arguments were accepted; later plain errors are not input errors. */
     running() { state.phase = "run"; },
     profile(kind: ProfileKind) { state.profileKind = kind; },
@@ -127,18 +133,22 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     setupChecked(status: string) { setupCheck = { status, at: Date.now() }; },
     loginStarted(method: LoginMethod, step: LoginStep = "single") {
       state.login = { method, step, attemptId: enabled ? crypto.randomUUID() : undefined, setupCode: enabled ? loginSetupCode() : undefined, started: performance.now() };
-      login("cli_login_started", {});
+      // Verification (including a corrected code) continues the sign-in that requested the challenge.
+      if (step !== "email_verify" && step !== "mcp_verify") login("cli_login_started", {});
     },
     loginAuth(auth: LoginAuth) { if (state.login) state.login.auth = auth; },
     loginCompleted(reused: boolean) {
-      if (state.login && reused) state.login.method = "reused";
-      login("cli_login_completed", { reused, duration_ms: Math.round(performance.now() - (state.login?.started ?? 0)) });
+      if (!state.login) return;
+      if (reused) state.login.method = "reused";
+      login("cli_login_completed", { reused, duration_ms: Math.round(performance.now() - state.login.started) });
+      state.login = undefined; // A later output error cannot fail an already verified sign-in.
     },
     loginFailed(error: unknown) {
       if (!state.login) return;
       // The reason, plus the error's type and machine codes, so a failure no reason names still says what broke.
       login("cli_login_failed", { reason: loginFailureReason(error, state.login.method), ...classifyError(error, "run"),
         ...loginFailureProperties(error), duration_ms: Math.round(performance.now() - state.login.started) });
+      state.login = undefined;
     },
   };
 }

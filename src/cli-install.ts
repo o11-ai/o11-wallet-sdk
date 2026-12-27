@@ -67,16 +67,23 @@ export function loginSetupCode() {
   try { return explicitSetupCode(readFileSync(join(telemetryRoot(), "setup-code"), "utf8")); }
   catch { return undefined; }
 }
-export function reportOrigin() {
-  try { return walletOrigin(process.env.O11_TOOLS_URL || productionWalletOrigin); } catch { return undefined; }
+/** An installer override or an unverified login target may select a local wallet, but never
+ * redirect anonymous telemetry to an arbitrary host. A bad override must not fall back to production. */
+export function reportOrigin(server?: string) {
+  try {
+    const configured = process.env.O11_TOOLS_URL ? walletOrigin(process.env.O11_TOOLS_URL) : undefined;
+    const target = walletOrigin(server ?? (configured || process.env.O11_WALLET_ORIGIN || productionWalletOrigin));
+    if (target === productionWalletOrigin || target === configured ||
+        ["localhost", "127.0.0.1", "[::1]"].includes(new URL(target).hostname)) return target;
+  } catch { /* Omit reporting if the target is invalid. */ }
 }
 const platform = () => ["darwin", "linux", "win32"].includes(process.platform) && ["arm64", "x64"].includes(process.arch)
   ? { os: process.platform, arch: process.arch } : undefined;
 
 /** Reports this version once. Resolves within three seconds and never throws or prints. */
-export async function reportInstall(version: string) {
+export async function reportInstall(version: string, origin: string | undefined) {
   try {
-    const target = platform(), origin = reportOrigin();
+    const target = platform();
     if (!installTrackingEnabled() || !target || !origin) return;
     const versionFile = join(telemetryRoot(), "install-version"), previous = await readText(versionFile);
     if (previous === version) return;

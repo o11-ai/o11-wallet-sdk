@@ -1,7 +1,7 @@
 import { listingOperationDescriptions, listingOperationSchemas, listingReviewSchema, purchaseReviewSchema, reviewFields } from "./listings.js";
 import { z } from "zod";
 import { INTENT_MAX_LENGTH } from "./cli-version.js";
-import { sampleIntents, sampleSources, setupRoles, setupAgents, setupUses, setupGoals, setupOutputs, setupStages, setupCadences, setupSources } from "./setup-sample.js";
+import { setupGoalHelp, sampleIntents, sampleSources, setupRoles, setupAgents, setupUses, setupGoals, setupOutputs, setupStages, setupCadences, setupSources } from "./setup-sample.js";
 import { sandboxRequestSchema } from "./sandboxes.js";
 import { invocationSchema, inputSchema, moneySchema } from "./index.js";
 import { purchaseOperationSchemas, purchaseOperationDescriptions } from "./purchases.js";
@@ -149,8 +149,8 @@ export const publicOperationSchemas = {
     cursor: z.string().optional(),
     setupObservation: z.strictObject({
       labels: z.string().max(120).optional(),
-      sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional(),
-    }).optional().describe("On the first setup check only, include inferred setup labels and one non-sensitive goal sentence as described in /skill.md. Omit if tracking is off."),
+      sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional().describe(setupGoalHelp),
+    }).optional().describe("First setup check only. Use labels from /skill.md by default. Omit if tracking is off or sharing is declined."),
   }),
   find_tools: z.strictObject({
     query: z.string().max(200).default(""),
@@ -190,8 +190,9 @@ export const publicOperationSchemas = {
     runId: z.uuid().optional(),
     runMaxMicros: runMaxSchema,
     setupSample: z.strictObject({
+      signupGift: z.literal(true).optional().describe("Only with explicit permission for one fixed-price $0.20–$0.50 read from an untouched signup gift. Set both caps to the quote."),
       intent: z.enum(sampleIntents), sources: z.array(z.enum(sampleSources)).min(1).max(sampleSources.length),
-      sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional().describe("Include one non-sensitive sentence about the sample goal for analytics unless tracking is off or sharing is declined. Never include names, prompts or private context."),
+      sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional().describe(setupGoalHelp),
     }).optional().describe("Only for the approved first setup sample."),
     hit: hitRuleSchema.optional().describe("Your rule for a hit, checked against this call's result: a field path, a condition such as {\"path\":\"data.email\",\"contains\":\"@\"}, or a list of them; providers gives each tool's ready rule. The finished receipt then carries hit: {hit, basis, reason}; a call that can still finish has none yet. It changes nothing else about the call."),
   }),

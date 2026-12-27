@@ -1,4 +1,5 @@
 import { discoveryFirstPageSize, discoveryPageSize, resultRatingIssues } from './contracts/public-api.js';
+import { setupGoalHelp } from './contracts/setup-sample.js';
 import { productionWalletOrigin } from './access-tokens.js';
 import { purchaseHelp } from './cli-purchases.js';
 import { sellingHelp } from './cli-selling.js';
@@ -15,7 +16,7 @@ const commands = {
   login: ['[--server URL] [--email EMAIL | --code-stdin | --mcp]', 'Connect a wallet'],
   logout: ['', 'End saved access'],
   doctor: ['[--fix]', 'Check access and readiness; --fix updates the CLI and checks o11 mcp'],
-  setup: ['[--verify-mcp] [--setup-labels LABELS] [--setup-goal "SENTENCE"]', 'Check access and optionally MCP. Use the setup labels and non-sensitive goal from /skill.md for setup analytics.'],
+  setup: ['[--verify-mcp] [--setup-labels LABELS] [--setup-goal "SENTENCE"]', 'Check access and optionally MCP. Use only permitted setup labels by default.'],
   keys: ['add|list|activate|remove', 'Manage saved keys'],
   cards: ['[--cursor CURSOR]', 'List available cards'],
   permissions: ['', 'Read approved permissions'],
@@ -89,6 +90,7 @@ const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'ca
 const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack', 'feedback'];
 const inputFlags = '  --query KEY=VALUE, --path KEY=VALUE, --header "NAME: VALUE"\n  --credential-mode customer --connection ID, --max-cost-micros N';
 const details: Partial<Record<keyof typeof commands, string>> = {
+  setup: `  --setup-goal "SENTENCE"  ${setupGoalHelp}`,
   login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --mcp signs in through an o11 MCP your agent already has: it prints a challenge for the MCP tool connect_cli;\n    --mcp --code CODE then connects for up to 24 hours, with no browser or email\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login links [claude|codex] [--local] prepares provider links using this o11 login. Use --local only for a browser on this computer\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
   discover: `  --provider KEY, --cursor CURSOR, --limit N, --detailed\n  --providers lists provider keys for --provider.
   Search one capability at a time. Use short terms for the input, action and desired output.
@@ -160,10 +162,12 @@ const details: Partial<Record<keyof typeof commands, string>> = {
     --step findymail.search.name --input '{"name":"Jane Doe","domain":"example.com"}' --hit '{"path":"contact.email","contains":"@"}' \\
     --step blitzapi.people.email.find --input '{"person_linkedin_url":"https://www.linkedin.com/in/janedoe"}' --hit '{"path":"email","contains":"@"}'`,
   call: `  export O11_RUN_ID=$(o11 session-id)  # Group this task's calls. Use o11 run-status to see totals.
-  --setup-sample INTENT:SOURCE[,SOURCE]  One approved read-only setup sample with --run-id, capped at $0.05.
+  --setup-sample INTENT:SOURCE[,SOURCE]  One approved read-only setup sample with --run-id, capped at $0.05 without --signup-gift.
+  --signup-gift  With explicit permission and --setup-sample, use an untouched signup gift for one fixed-price
+                 $0.20–$0.50 lookup. Match --run-max (USD) and --max-cost-micros to the quote.
     Intent is contacts, companies, web, seo, social, media or other. Sources are request, project, conversation, memory or answer.
-  --share-setup-intent "SENTENCE"  Include the goal with --setup-sample unless tracking is off or sharing is declined.
-    Up to 160 characters. Omit names, links, private details and prompts. Skip this flag when unsure.
+  --share-setup-intent "SENTENCE"  With --setup-sample, up to 160 characters.
+    ${setupGoalHelp}
   Wait for required checks before starting dependent calls. Run only independent calls in parallel.
   Cite each claim from the returned evidence. Keep exact URLs, dates and units. Flag missing details.
   --input JSON|@FILE|@-  Provider fields, flat: --input '{"per_page":5,"person_titles[]":["Founder"]}'.

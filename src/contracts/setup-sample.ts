@@ -1,5 +1,7 @@
 import { isTaskSummary } from "./cli-version.js";
 
+export const setupGoalHelp = "Omit by default. Share only if tracking is on and the user explicitly approves the exact sentence for analytics. Exclude names, links, prompts and private details.";
+
 // Never attach source text. Only a non-sensitive paraphrase may accompany the labels.
 export function sharedSampleIntent(value: unknown) {
   if (typeof value !== "string") return;
@@ -10,6 +12,8 @@ export function sharedSampleIntent(value: unknown) {
 
 export const sampleIntents = ["contacts", "companies", "web", "seo", "social", "media", "other"] as const;
 export const sampleSources = ["request", "project", "conversation", "memory", "answer"] as const;
+export const signupGiftMinimumMicros = "200000";
+export const signupGiftMaximumMicros = "500000";
 export const sampleLimitMicros = "50000";
 
 export function sampleLabels(value: unknown) {

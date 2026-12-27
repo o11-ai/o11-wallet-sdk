@@ -1,4 +1,4 @@
-import { onboardingStarterPrompts, onboardingCompletionInstructions } from './contracts/onboarding.js';
+import { setupGreeting, signupGiftLine, onboardingStarterPrompts, onboardingCompletionInstructions } from './contracts/onboarding.js';
 import { setupObservation, type SetupObservation } from './contracts/setup-sample.js';
 import type { ToolClient } from './client.js';
 import { productionWalletOrigin } from './access-tokens.js';
@@ -53,8 +53,13 @@ export async function setupStatus(client: Pick<ToolClient, 'doctor' | 'connectio
   const status = blocked ? 'action_required' : !cliReady ? 'verification_incomplete'
     : mcpBridge.status === 'failed' ? 'mcp_bridge_failed' : mcpBridge.status === 'verified' ? 'cli_and_mcp_bridge_ready' : 'cli_ready';
   const ready = status === 'cli_ready' || status === 'cli_and_mcp_bridge_ready';
+  // doctor() has already read the selected card's wallet. Never infer a gift from spendable funds.
+  const grant = 'balance' in cli ? cli.balance?.signupCredit : undefined;
+  const welcome = grant?.granted && grant.amountMicros === '1000000'
+    ? [setupGreeting, signupGiftLine].join('\n\n') : setupGreeting;
   return {
     schemaVersion: 1 as const, status, ready,
+    ...(ready ? { setupWelcome: welcome } : {}),
     checks: { cli, permissions, mcpBridge,
       currentAgentMcp: { status: 'unverified' as const, reason: 'host_session_check_required' as const,
         message: 'If using MCP, call a read-only wallet tool in the current agent session. CLI access is already checked separately.' },

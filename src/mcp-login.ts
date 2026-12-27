@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { cliSignInCode, cliSignInGrantType, cliSignInTool, cliSignInValue } from './contracts/cli-sign-in.js';
 import { cardAccessUrl } from './contracts/card-access.js';
 import { tokenRequest, walletServer } from './access-tokens.js';
-import { reuseSavedLogin } from './browser-login.js';
+import { reuseSavedLogin, type VerifiedLogin } from './browser-login.js';
 import { ToolClient } from './client.js';
 import { credentialDirectory, saveConfig, type ToolConfig } from './config.js';
 import { LoginFailedError } from './login-errors.js';
@@ -44,10 +44,10 @@ const pendingPath = (home: string | undefined) => join(credentialDirectory(home)
 const cli = (home: string | undefined) => `o11${home ? ` --profile ${home}` : ''}`;
 const command = (origin: string, home: string | undefined) => `${cli(home)} login --server ${origin} --mcp`;
 
-export async function mcpLogin(args: string[], profile?: string) {
+export async function mcpLogin(args: string[], profile?: string, verified?: VerifiedLogin) {
   const { origin, code, reauth } = mcpLoginOptions(args);
   const home = profile ?? process.env.O11_TOOLS_PROFILE;
-  return code === undefined ? startMcpLogin(origin ?? walletServer(), home, reauth) : finishMcpLogin(origin, code, home);
+  return code === undefined ? startMcpLogin(origin ?? walletServer(), home, reauth) : finishMcpLogin(origin, code, home, verified);
 }
 
 async function startMcpLogin(origin: string, home: string | undefined, reauth: boolean) {
@@ -75,7 +75,7 @@ async function readPending(home: string | undefined) {
   try { return pendingSchema.safeParse(JSON.parse(text)).data; } catch { return undefined; }
 }
 
-async function finishMcpLogin(server: string | undefined, code: string, home: string | undefined) {
+async function finishMcpLogin(server: string | undefined, code: string, home: string | undefined, verified?: VerifiedLogin) {
   return withLoginLock(home, async signal => {
     const pending = await readPending(home);
     if (!pending) throw new LoginFailedError('expired', `No MCP sign-in is waiting for a code. Run ${command(server ?? walletServer(), home)} first.`);
@@ -104,6 +104,7 @@ async function finishMcpLogin(server: string | undefined, code: string, home: st
     await forget();
     try { await new ToolClient(config).cards(); }
     catch { throw new LoginFailedError('check_failed', `Access saved. The connection check failed; run ${cli(home)} doctor to retry without signing in again.`); }
+    verified?.(config, home);
     return { connected: true as const, server: pending.origin, expires_in: result.tokens.expires_in,
       ...(home ? { profile: home, usage: `${cli(home)} <command>` } : {}) };
   });

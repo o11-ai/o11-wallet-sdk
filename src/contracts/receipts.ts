@@ -86,6 +86,10 @@ export const spendingEligibilitySchema = z.object({
 });
 export type SpendingEligibility = z.infer<typeof spendingEligibilitySchema>;
 export const balanceSchema = z.object({
+  signupCredit: z.discriminatedUnion("granted", [
+    z.object({ granted: z.literal(true), amountMicros: moneySchema }),
+    z.object({ granted: z.literal(false), message: z.string(), reason: z.string().optional() }),
+  ]).optional(),
   availableMicros: moneySchema,
   reservedMicros: moneySchema,
   status: z.enum(["active", "suspended", "archived"]),

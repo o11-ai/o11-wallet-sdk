@@ -84,9 +84,10 @@ export function manualBrowserLogin(noBrowser: boolean) {
   return noBrowser || !!(process.env.SSH_CONNECTION || process.env.SSH_CLIENT || process.env.SSH_TTY || process.env.CI || process.env.CODESPACES || process.env.REMOTE_CONTAINERS)
     || (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY);
 }
+export type VerifiedLogin = (access: Pick<ToolConfig, 'apiKey' | 'baseUrl'>, profile?: string) => void;
 /** Which sign-in the person used, for cli_login_* (never the email or code). */
 export type LoginAuth = 'email' | 'google' | 'browser';
-export async function browserLogin(args: string[], profile?: string, observe: { auth?: (auth: LoginAuth) => void } = {}) {
+export async function browserLogin(args: string[], profile?: string, observe: { auth?: (auth: LoginAuth) => void; verified?: VerifiedLogin } = {}) {
   const { flags, noBrowser, reauth, origin } = loginOptions(args);
   // Browser sign-in for a named agent gets its own profile. Email sign-in keeps the profile the commands name (or the
   // default), because login --code-stdin finishes it there and later commands find access without --profile.
@@ -184,6 +185,7 @@ export async function browserLogin(args: string[], profile?: string, observe: { 
         await saveConfig(config, selectedProfile);
         try { await client.cards(); }
         catch { throw new LoginFailedError('check_failed', `Access saved. The connection check failed; run ${usage} doctor to retry without signing in again.`); }
+        observe.verified?.(config, selectedProfile);
         return { connected: true, server: origin, ...(selectedProfile ? { profile: selectedProfile, usage: `${usage} <command>` } : {}), ...(result.tokens.task ? { task: result.tokens.task } : {}) };
       }
       throw expired();

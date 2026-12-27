@@ -19,11 +19,11 @@ import { readFile, open, readlink, realpath, unlink } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { version } from '../package.json';
-import { browserLogin, keyStdinOptions, manualBrowserLogin } from './browser-login.js';
+import { browserLogin, keyStdinOptions, manualBrowserLogin, type VerifiedLogin } from './browser-login.js';
 import { parseSetupLabels } from './contracts/setup-sample.js';
 import { useIntent } from './cli-telemetry-context.js';
 import { profileKind, startCliTelemetry } from './cli-telemetry.js';
-import { productionWalletOrigin } from './access-tokens.js';
+import { productionWalletOrigin, walletOrigin as checkedOrigin } from './access-tokens.js';
 import { LoginFailedError, NotLoggedInError } from './login-errors.js';
 import { fundingLinks, fundingNextStep } from './cli-funding-links.js';
 import { managementOperationSchemas } from './contracts/agent-permissions.js';
@@ -487,8 +487,8 @@ function print(value: unknown, detailed = false) {
   printLine(JSON.stringify(value, null, detailed ? 2 : undefined));
 }
 
-// Anonymous install count, once per version; it runs beside the command and never prints or fails it (cli-install.ts).
-const installReport = import('./cli-install.js').then(({ reportInstall }) => reportInstall(version)).catch(() => undefined);
+// Start the once-per-version count after the command's wallet is known.
+let installReport: Promise<void> | undefined;
 // Usage events (cli-telemetry.ts): posted in the background after exit, off with DO_NOT_TRACK=1 or O11_TELEMETRY=0.
 const telemetry = startCliTelemetry(version, process.argv.slice(2), isWalletCommand);
 try {
@@ -571,6 +571,7 @@ try {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     const config = await readConfig(profile, { refresh: false }).catch(() => undefined);
     if (config) { telemetry.profile(profileKind(profile, config)); telemetry.wallet(config.baseUrl); }
+    installReport = telemetry.reportInstall();
     const { prepareCliUpdate } = await import('./cli-auto-update.js');
     const update = config ? await prepareCliUpdate(config.baseUrl, command === 'setup' || command === 'doctor') : undefined;
     cliUpdate = update?.check;
@@ -582,7 +583,7 @@ try {
       telemetry.autoUpdate();
       process.exit(code);
     }
-  }
+  } else installReport = telemetry.reportInstall();
   if (help) {
     printLine(helpTarget === 'sandbox' ? sandboxHelp(command === 'help' ? ownArgs.slice(1) : ownArgs) : commandHelp(program, helpTarget, args));
     if (helpTarget === 'sandbox' && ownArgs.includes('--provider')) { const config = await readConfig(profile); const client = new ToolClient({ ...config, cardId, runId, tokenProvider: profileTokenProvider(profile, config) }); print(await client.sandbox({ action: 'help', provider: (await import('./contracts/sandboxes.js')).sandboxProviderSchema.parse(ownArgs[ownArgs.indexOf('--provider') + 1]) })); }
@@ -650,17 +651,33 @@ try {
     if (mcpCode || !args.includes('--key-stdin')) {
       // Sign-in through a connected MCP also takes two commands (mcp-login.ts): --mcp, then --mcp --code.
       // Two-step email sign-in (email-code-login.ts): --email sends the code and exits; --code-stdin finishes it.
-      const connected = mcpCode ? await (await import('./mcp-login.js')).mcpLogin(args, profile)
+      // Keep the verified pair off the printable login result. Don't reselect a possibly different
+      // credential from the environment or a profile replaced after releasing the login lock.
+      let fresh: { baseUrl: string; apiKey: string; profile?: string } | undefined;
+      const verified: VerifiedLogin = ({ baseUrl, apiKey }, selected) => {
+        fresh = { baseUrl, apiKey, profile: selected || undefined };
+      };
+      const connected = mcpCode ? await (await import('./mcp-login.js')).mcpLogin(args, profile, verified)
         : args.includes('--code-stdin')
-        ? await (await import('./email-code-login.js')).finishEmailCode(args, profile)
-        : await browserLogin(args, profile, { auth: auth => telemetry.loginAuth(auth) });
+        ? await (await import('./email-code-login.js')).finishEmailCode(args, profile ?? process.env.O11_TOOLS_PROFILE, verified)
+        : await browserLogin(args, profile, { verified, auth: auth => telemetry.loginAuth(auth) });
       if (!('code_sent' in connected) && !('mcp_sign_in' in connected)) {
         if (!connected.profile && !profile && !process.env.O11_TOOLS_PROFILE) await selectDefaultCredentials();
-        // A reused login links too, once per profile and install (cli-install.ts), so earlier installs join the account.
-        const saved = await readConfig(connected.profile ?? profile, { refresh: false }).catch(() => undefined);
-        if (saved) telemetry.wallet(saved.baseUrl);
-        if (saved) await (await import('./cli-install.js')).linkInstall(saved.baseUrl, saved.apiKey, { profile: connected.profile ?? profile, reused: 'reused' in connected });
-        telemetry.loginCompleted('reused' in connected);
+        const selected = connected.profile || profile || process.env.O11_TOOLS_PROFILE || undefined;
+        const reused = 'reused' in connected;
+        const saved = reused ? await readConfig(selected, { refresh: false }).catch(() => undefined)
+          : fresh?.profile === selected ? fresh : undefined;
+        // An installer may set only O11_TOOLS_URL. It may confirm the target, never supply it.
+        try {
+          const override = !selected && process.env.O11_TOOLS_URL;
+          if (saved && checkedOrigin(saved.baseUrl) === connected.server &&
+              (!override || checkedOrigin(override) === connected.server) &&
+              (reused || selected || !process.env.O11_API_KEY)) {
+            telemetry.wallet(saved.baseUrl);
+            await (await import('./cli-install.js')).linkInstall(saved.baseUrl, saved.apiKey, { profile: selected, reused });
+          }
+        } catch { /* Invalid telemetry destinations never fail a verified login. */ }
+        telemetry.loginCompleted(reused);
       }
       print(connected);
       // Reports saved while signed out go out now, after the login result is printed; they never fail the login.
@@ -701,6 +718,7 @@ try {
     const executionContext = { profile, cardId, runId: client.runId, runIdSupplied: Boolean(runId), invocation: namedInvocation ?? recoveryInvocation };
     let result: unknown;
     let sandboxPrinted = false;
+    let setupReply: string | undefined;
     switch (command) {
       case "sandbox": {
         const spawnLoginHelper = (helperArgs: string[]) => Bun.spawn([...recoveryInvocation, ...(profile ? ['--profile', profile] : []), 'login', ...helperArgs],
@@ -823,6 +841,7 @@ try {
         result = 'results' in executed.result && executed.result.results
           ? { results: executed.result.results.map(withReport) } : withReport(executed.result);
         process.exitCode = executed.exitCode;
+        if (!executed.exitCode && 'setupReply' in executed) setupReply = executed.setupReply;
         break;
       }
       case 'batch': {
@@ -909,6 +928,7 @@ try {
       default: throw new Error(unknownCommand(program, command ?? ''));
     }
     if (!sandboxPrinted) print(result, args.includes('--detailed'));
+    if (setupReply && !jsonOutput) process.stderr.write(setupReply + '\n');
   }
 } catch (error) {
   const stopped = dryRunStop(error);

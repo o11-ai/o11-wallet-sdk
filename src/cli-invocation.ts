@@ -27,9 +27,20 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
     if (options.receipt) await writeReceiptFile(options.receipt, failedReceipt(error, command === 'call' ? undefined : values[0]));
     throw error;
   });
-  if (!options.receipt) return done;
-  const error = await writeReceiptFile(options.receipt, done.result);
-  return { result: { ...done.result, receiptFile: { path: options.receipt, saved: !error, ...(error ? { error } : {}) } },
+  // Only describe a settled charge that matches the approved sample.
+  // Gift admission requires an untouched signup grant. Never infer a current balance from a receipt.
+  const receipt = done.result;
+  let setupReply: string | undefined;
+  if (command === 'call' && options.setupSample && done.exitCode === 0 && receipt.id && 'state' in receipt &&
+      receipt.state === 'succeeded' && receipt.billedMicros === (options.signupGift ? options.runMaxMicros : '0') && !receipt.error &&
+      !('nextCommand' in receipt && receipt.nextCommand)) {
+    const { setupSampleReply } = await import('./contracts/onboarding.js');
+    setupReply = setupSampleReply(!!options.signupGift, 'result' in receipt ? receipt.result : undefined, options.setupSample.intent, process.env.O11_SETUP_WORK);
+  }
+  const result = setupReply ? { setupReply, ...receipt } : receipt;
+  if (!options.receipt) return { result, setupReply, exitCode: done.exitCode };
+  const error = await writeReceiptFile(options.receipt, result);
+  return { setupReply, result: { ...result, receiptFile: { path: options.receipt, saved: !error, ...(error ? { error } : {}) } },
     exitCode: error ? 2 : done.exitCode };
 }
 

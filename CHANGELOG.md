@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.135
+
+- Setup uses categories by default. Share a written goal only with explicit approval of the exact sentence.
+- With your approval, `--signup-gift` spends $0.20–$0.50 of an untouched signup gift on one eligible lookup. The setup receipt shows what ran and what it cost.
+- A setup code links the copied prompt to sign-in and the first check or sample. Set DO_NOT_TRACK=1 or O11_TELEMETRY=0 to disable CLI analytics.
+
 ## 0.1.134
 
 - `o11 login` reads Claude's and Codex's sign-in output with the same code the wallet uses. Sign-in works as before.

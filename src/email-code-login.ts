@@ -1,3 +1,4 @@
+import type { VerifiedLogin } from './browser-login.js';
 import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
@@ -125,7 +126,7 @@ async function readCode(timeoutMs: number, expiredMessage: string) {
 
 const codeUsage = 'Use login [--server URL] --code-stdin, with the six-digit email code on stdin.';
 /** Step 2: verify the code from stdin; the wallet approves the request itself and no browser opens. */
-export async function finishEmailCode(args: string[], home: string | undefined) {
+export async function finishEmailCode(args: string[], home: string | undefined, verified?: VerifiedLogin) {
   let server: string | undefined;
   for (let index = 0; index < args.length; index++) {
     if (args[index] === '--code-stdin') continue;
@@ -160,6 +161,7 @@ export async function finishEmailCode(args: string[], home: string | undefined) 
       await forget();
       try { await new ToolClient(config).cards(); }
       catch { throw new LoginFailedError('check_failed', `Access saved. The connection check failed; run ${cli(home)} doctor to retry without signing in again.`); }
+      verified?.(config, home);
       return { connected: true as const, server: pending.origin, ...(home ? { profile: home, usage: `${cli(home)} <command>` } : {}),
         ...(tokens.task ? { task: tokens.task } : {}) };
     };
