@@ -24,7 +24,7 @@ const agentVariables: [string, string][] = [["CLAUDECODE", "claude-code"], ["CLA
 const processNames: Record<string, string> = {
   claude: 'claude-code', codex: 'codex', 'cursor-agent': 'cursor', cursor: 'cursor', opencode: 'opencode', gemini: 'gemini-cli',
   goose: 'goose', amp: 'amp', aider: 'aider', windsurf: 'windsurf', kiro: 'kiro', crush: 'crush', qwen: 'qwen-code', droid: 'factory-droid',
-  copilot: 'copilot',
+  copilot: 'copilot', grok: 'grok',
 };
 /**
  * Folders that only an agent's own install uses: its dot-folder, its macOS app bundle or its npm package. They name the
@@ -33,7 +33,7 @@ const processNames: Record<string, string> = {
 const agentFolders: Record<string, string> = {
   '.claude': 'claude-code', 'claude-code': 'claude-code', 'claude.app': 'claude-desktop', '.codex': 'codex', 'codex.app': 'codex',
   'cursor.app': 'cursor', '.cursor-server': 'cursor', '.opencode': 'opencode', 'gemini-cli': 'gemini-cli', 'windsurf.app': 'windsurf',
-  'kiro.app': 'kiro', '.goose': 'goose',
+  'kiro.app': 'kiro', '.goose': 'goose', '.grok': 'grok',
 };
 /** Processes that only pass a command along (shells, wrappers, multiplexers, runtimes); the walk looks past them. */
 const plumbing = new Set(['sh', 'bash', 'zsh', 'dash', 'fish', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd', 'env', 'timeout',

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { ToolClient } from "./client.js";
 import { parseCardAccessUrl } from "./contracts/card-access.js";
+import { cliVersionHeader } from "./contracts/cli-version.js";
+import { version as sdkVersion } from "../package.json";
+import { telemetryHeaders } from "./cli-telemetry-context.js";
 
 export const tokensSchema = z.object({ access_token: z.string().startsWith("o11_"),
   refresh_token: z.string().min(40).optional(), expires_in: z.number().int().positive(), task: z.string().optional() });
@@ -19,7 +22,7 @@ export async function tokenRequest(baseUrl: string, input: Record<string, string
   const body = new URLSearchParams({ ...input, resource: parseCardAccessUrl(resource ?? `${origin}/mcp`, origin).resource });
   let response: Response;
   try { response = await fetch(`${origin}/oauth/token`, { method: "POST", redirect: "error",
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000), headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000), headers: { "Content-Type": "application/x-www-form-urlencoded", [cliVersionHeader]: sdkVersion, ...telemetryHeaders() },
     body,
   }); } catch { return { error: "temporarily_unavailable", ambiguous: true } as const; }
   let value: unknown;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.137
+
+- With usage telemetry on, `o11 login` tells the wallet which coding agent ran it, so the wallet offers that agent's own sign-in first. Grok's CLI is now recognized. Set DO_NOT_TRACK=1 or O11_TELEMETRY=0 to send nothing.
+
 ## 0.1.136
 
 - Before spending signup credit on prospecting, the CLI stops a brand mention search for a technology name alone, such as “MCP server”. Use a specific customer need or skip the lookup.
