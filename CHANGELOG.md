@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.134
+
+- `o11 login` reads Claude's and Codex's sign-in output with the same code the wallet uses. Sign-in works as before.
+
 ## 0.1.133
 
 - Timed setup checks report elapsed time and readiness alongside login attempts. Set DO_NOT_TRACK=1 or O11_TELEMETRY=0 to disable analytics.

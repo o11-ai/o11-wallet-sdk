@@ -14,6 +14,7 @@ export { MCP_GUIDE } from "./lib/mcp-guide.js";
 export { findWorkflow, getPlaybook, loadPlaybooks, type Playbook, type Workflow } from "./lib/playbooks.js";
 export type { RemoteSchedule, RemoteScheduleRule, RemoteSettings, SetupSnapshot } from "./lib/remote.js";
 export { aiLoginCleanupScript, aiLoginFilePath } from "./lib/sandbox-ai-login.js";
+export { loginLink, plainTerminalText, setupTokenLogin, type AiLoginLink } from "./lib/ai-login-output.js";
 export { SANDBOX_WORKSPACE, sandboxSetupSteps, type SandboxSetupRequest, type SandboxSetupStep } from "./lib/sandbox-setup.js";
 export { describeSchedule, parseSchedule, runsPerDay, scheduleRules } from "./lib/schedule.js";
 export { setupProgress } from "./lib/setup-progress.js";
