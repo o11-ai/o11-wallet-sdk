@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.136
+
+- Before spending signup credit on prospecting, the CLI stops a brand mention search for a technology name alone, such as “MCP server”. Use a specific customer need or skip the lookup.
+
 ## 0.1.135
 
 - Setup uses categories by default. Share a written goal only with explicit approval of the exact sentence.

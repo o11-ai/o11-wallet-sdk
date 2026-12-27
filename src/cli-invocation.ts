@@ -35,7 +35,8 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
       receipt.state === 'succeeded' && receipt.billedMicros === (options.signupGift ? options.runMaxMicros : '0') && !receipt.error &&
       !('nextCommand' in receipt && receipt.nextCommand)) {
     const { setupSampleReply } = await import('./contracts/onboarding.js');
-    setupReply = setupSampleReply(!!options.signupGift, 'result' in receipt ? receipt.result : undefined, options.setupSample.intent, process.env.O11_SETUP_WORK);
+    setupReply = setupSampleReply(!!options.signupGift, 'result' in receipt ? receipt.result : undefined, options.setupSample.intent,
+      process.env.O11_SETUP_WORK, process.env.O11_SETUP_TASK);
   }
   const result = setupReply ? { setupReply, ...receipt } : receipt;
   if (!options.receipt) return { result, setupReply, exitCode: done.exitCode };

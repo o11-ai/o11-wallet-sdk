@@ -33,13 +33,13 @@ export const setupDemo = {
   gift: signupGiftLine,
   complete: setupComplete.replaceAll("**", ""),
   connection: "CLI and MCP connected.",
-  result: "You build CRM connectors, so I looked for teams hiring for integrations. Using o11, I found three.",
-  matches: "Pinebay needs CRM sync, Leafdesk needs ticket routing and Baymint needs invoice matching.",
+  result: "You automate CRM imports, so I used o11 to find teams still entering leads by hand.",
+  matches: "Pinebay uploads spreadsheets, Leafdesk copies emails and Baymint retypes form entries.",
   next: nextRequests,
   requests: [
-    "Rank these teams by hiring urgency and show the evidence.",
-    "Check Pinebay’s CRM docs for gaps in its sync.",
-    "Build a sync demo and draft a note to Pinebay’s lead.",
+    "Rank the three by time saved and show your assumptions.",
+    "Check Pinebay’s import guide for duplicate risks.",
+    "Demo one upload and draft a note to Pinebay’s sales lead.",
   ],
 } as const;
 
@@ -62,13 +62,15 @@ Use setupReply for structure. End with three multi-step requests numbered 1., 2.
 ${nextRequests}`;
 
 /** A settled CLI call verifies CLI access. It cannot attest to the user's email or an agent's MCP session. */
-export function setupSampleReply(gift: boolean, payload: unknown, intent?: string, publicWork?: string) {
+export function setupSampleReply(gift: boolean, payload: unknown, intent?: string, publicWork?: string, task?: string) {
   const record = (value: unknown) => value && typeof value === "object" ? value as Record<string, unknown> : {};
   const data = record(payload);
-  const rows = [payload, data.results, data.items, data.rows, data.jobs, data.mentions, data.data, record(data.data).results].find(Array.isArray);
+  const rows = [payload, data.results, data.items, data.rows, data.jobs, data.mentions, data.companies, data.people, data.data, record(data.data).results].find(Array.isArray);
   // Only plain result titles belong in a terminal summary. Keep raw fields and private links in the receipt.
   const titles = new Set<string>();
   const mentionSearch = Array.isArray(data.mentions) && data.mentions === rows;
+  const hiring = task === "hiring" && intent === "contacts";
+  const accounts = task === "accounts" && intent === "companies";
   const byCompany = intent === "companies" && rows?.some(row => Array.isArray(record(row).authorships));
   const label = (v: unknown) => typeof v === "string" && /^[\p{L}\p{N}][\p{L}\p{N} ,.'’&()–-]{0,99}$/u.test(v) ? v : undefined;
   for (const row of rows ?? []) {
@@ -92,8 +94,13 @@ export function setupSampleReply(gift: boolean, payload: unknown, intent?: strin
       continue;
     }
     const title = label(item.title);
-    const company = label(item.company);
-    if (company && (intent === "contacts" || Array.isArray(data.jobs))) {
+    const company = label(item.company) ?? (accounts ? label(item.name) : undefined);
+    if (hiring && title) {
+      titles.add(company ? title + " at " + company : title);
+    } else if (accounts && company) {
+      const round = typeof item.stage === "string" && /^Series [A-Z]$/.test(item.stage) ? item.stage : undefined;
+      titles.add(round ? company + " — " + round : company);
+    } else if (company && (intent === "contacts" || Array.isArray(data.jobs))) {
       titles.add(title ? company + " — " + title : company);
     } else if (title) titles.add(title);
     if (titles.size === 4) break;
@@ -103,7 +110,13 @@ export function setupSampleReply(gift: boolean, payload: unknown, intent?: strin
   // Only a plain, public description supplied for this call. Never read a repo or memory from the CLI.
   const work = publicWork && /^[\p{L}][\p{L} -]{2,63}$/u.test(publicWork) ? publicWork.trim() : undefined;
   const prospecting = intent === "companies" || intent === "contacts";
-  const purpose = prospecting ? "find teams that might need what you’re building"
+  const query = typeof data.query === "string" ? data.query.trim().replace(/^"([^"]+)"$/, "$1") : "";
+  const topic = label(query) && /^[\p{L}][\p{L} .-]{1,47}$/u.test(query) && !query.includes("..") ? query : undefined;
+  const billing = prospecting && mentionSearch && topic && /(?:separate|multiple|each|every|per provider)/i.test(topic) && /(?:bills?|billing|subscriptions?|accounts?|providers?)/i.test(topic);
+  const purpose = hiring ? "find people who’ve already done the job you’re hiring for"
+    : accounts ? "find companies that fit your target market and give you a reason to reach out now"
+    : billing ? "find products that make customers pay several providers separately"
+    : prospecting ? "check which companies show a real need before you spend time reaching out"
     : Array.isArray(data.jobs) ? "find openings that fit your experience"
     : intent === "seo" ? "find questions your customers still need answered"
     : intent === "media" ? "find examples you could use for your next piece"
@@ -121,23 +134,30 @@ export function setupSampleReply(gift: boolean, payload: unknown, intent?: strin
     if (titles.size > 3) lines.push("Ask me for the full list.");
   } else if (rows?.length === 0) lines.push("", "The lookup returned no results.");
   // Mentions may be documentation or directories. They are evidence to check, never verified leads.
-  // Use a short, plain topic echoed by the public search. Never print the request body.
-  const query = typeof data.query === "string" ? data.query.trim().replace(/^"([^"]+)"$/, "$1") : "";
-  const topic = label(query) && /^[\p{L}][\p{L} .-]{1,47}$/u.test(query) && !query.includes("..") ? query : undefined;
   if (mentionSearch && rows?.length) {
-    const what = topic ? "Using o11, I looked for “" + topic + "”" : "Using o11, I checked public articles and announcements";
-    lines.push("", what + " and found " + rows.length + (rows.length === 1 ? " page." : " pages.") +
-      (prospecting ? " I couldn’t tell from those pages which teams actually need " + (work ?? "your product") + "." : "") +
+    const what = topic ? "Using o11, I looked for pages that say “" + topic + "”." : "I used o11 to check public articles and announcements.";
+    lines.push("", what + " I found " + rows.length + (rows.length === 1 ? " page." : " pages.") +
+      (prospecting ? " I’d check the actual setup steps before calling any of these teams a prospect." : "") +
       " I can show you the full list here.");
   }
   const prompts = rows?.length === 0 || noAffiliations ? [
     "Show me which filters may have excluded useful results. Keep my must-haves fixed, relax one other constraint at a time and give me two revised searches with their tradeoffs.",
     "Find the terms people in this field use for the same need. Compare two primary sources and build a short list of synonyms, exclusions and examples of false positives.",
     "Use the strongest revised query to check a different source. Return only dated, linked matches and explain which requirement each one meets. If nothing fits, show me where the evidence runs out.",
+  ] : hiring ? [
+    "Can you check who actually built a team or opened a market, and who joined after it was established? Compare public work histories with company announcements and shortlist the strongest candidates. Show me what you couldn’t verify.",
+    "For each finalist, find a public example of their work. Turn it into an interview question and one realistic work exercise. Give me a scoring guide tied to the role so I can compare answers fairly.",
+    "Write each finalist a short note about a specific thing they built and the challenge they’d own here. Show me the source, the draft and one follow-up for review before contacting anyone.",
+  ] : accounts ? [
+    "Which companies still fit our target market? Check each one’s most recent funding announcement and current product pages. Remove any that have moved past our target stage and show me the source and date for each decision.",
+    "For the closest matches, compare recent launches and open roles with the way customers use the product. Who owns the problem we solve? Give me one reason to reach out this month and one thing that could rule each company out.",
+    "For the strongest account, build a short demo around one workflow they document. Draft a note to the likely buyer that references the change you found and asks for a pilot with a measurable outcome. Let me review it first.",
   ] : prospecting && mentionSearch ? [
-    "Can you find teams that announced " + (topic ? "a launch related to “" + topic + "”" : "a relevant product launch") + " in the last 90 days? Compare release notes with integration docs, link the evidence and rank up to five by fit. If none qualify, tell me what ruled them out.",
+    billing
+      ? "Can you check which of these products require a separate paid account for each provider? Link the exact steps, flag optional connections and rank the best fits by how many signups we could remove. If none qualify, tell me why."
+      : "Check the companies behind these pages against their own docs. Show me the step our product could replace, link the evidence and rank the strongest fits. If none qualify, tell me what ruled them out.",
     "For each credible match, walk me through what a customer has to do today. Check the docs against public support threads. Where do people get stuck, who owns that step and what would disprove our pitch?",
-    "If a team has a confirmed gap, build a two-minute demo of that workflow with and without " + (work ?? "our product") + ". Draft a short note citing their launch and one measurable improvement to test. Keep both for review.",
+    "If a team has a confirmed gap, build a two-minute demo of that workflow with and without " + (work ?? "our product") + ". Draft a short note citing the documented problem and one measurable improvement to test. Keep both for review.",
   ] : Array.isArray(data.jobs) && !prospecting ? [
     "Verify these roles on each employer’s careers page, separate must-haves from preferences and rank them against my actual work. Show me the strongest evidence and the biggest gap for each.",
     "Compare recent interview reports with the strongest opening. Separate repeated themes from isolated stories, link the sources and turn the strongest signals into a mock interview with a scoring guide.",
@@ -216,7 +236,25 @@ Match the first sample itself to the user's work. Let the current goal drive the
 
 Choose a useful public result for that field. For law, find one published court opinion or agency rule on a relevant public topic and draft a research note with a citation. For investment banking, find one public issuer filing or merger announcement in the relevant sector and draft a deal brief using only disclosed facts. For a site launch, find a relevant public example. Use the actual source, date and returned facts. A search snippet alone does not prove an underlying claim.
 
-For business development, prioritize real prospects. Target up to 15 distinct organizations where one useful request supports that many. A result count is not a lead count. Exclude duplicates, irrelevant mentions, directories and generic job postings. Pick evidence for a specific likely buyer before choosing a tool. Respect an explicit goal, audience and geography first. When the visible project is a business product and no stronger goal is present, find a prospective customer for that product. For example, in the o11 monorepo look for a team publicly launching agent integrations or hiring for MCP tooling. Search for the public trigger itself, such as “launched MCP connectors for enterprise customers”, without sending repo details. Prefer a dated company announcement, changelog or job listing over a generic company list. Use one focused public search that can surface several candidates.
+#### Choose the buyer or task
+
+First decide what to return. A person hiring wants candidates. Someone selling wants prospective customers. A job seeker wants openings. A developer may need a working integration example. A researcher may need a primary source. Do not substitute one for another just because they share keywords. Prefer the user's actual current goal over a default sales task. A founder title alone does not imply fundraising, hiring or a particular industry.
+
+- Hiring example. A growing payments business needs its first go-to-market leader. Look for people who built a sales motion at comparable payments companies during a similar growth stage. Search professional roles and company history. Check when they joined against the expansion they led. Return people with evidence of relevant work, not open jobs or generic lists of fintech executives. Never infer availability. Use only public, job-related evidence.
+- Sales example. The user sells reconciliation software to Series B, C and D fintechs. Filter for payments companies whose latest disclosed round is in that range. Prioritize a current reason to buy, such as adding a second payment processor or hiring a team to reconcile transactions manually. Verify the latest round and trigger separately. Exclude investors and later-stage companies. A funding round alone does not show a need.
+- If geography, seniority, stage or industry is unknown, do not invent it. Use the examples for reasoning only. Never import a filter from an example. Look for up to 15 useful matches when one call supports that many. Return fewer strong matches over padding. Separate the requested limit, records returned and distinct qualified matches. Show up to three with supporting evidence in chat and offer the rest.
+
+For a CLI lookup of candidates set O11_SETUP_TASK=hiring with contacts intent. For a stage-specific customer list set O11_SETUP_TASK=accounts with companies intent. These optional local hints belong only on the call, alongside O11_SETUP_WORK when appropriate. Never set either based on a guess. If the tool cannot retrieve the right kind of records, leave the gift untouched.
+
+#### Find evidence before spending
+
+For business development, prioritize real prospects. Target up to 15 distinct organizations where one useful request supports that many. A result count is not a lead count. Exclude duplicates, irrelevant mentions, directories and generic job postings. Pick evidence for a specific likely buyer before choosing a tool. Respect an explicit goal, audience and geography first.
+
+Before spending, silently complete this sentence: “I’m looking for [specific buyer] who currently [observable costly step] because [specific part of this user's product] could [measurable benefit].” Then design a search whose results would let you check that step. If a definition, tutorial, competitor announcement or general news item would answer the query equally well, reject it. Sharing a protocol, framework or industry is never sufficient. Do not use product keywords, generic technology launches or hiring alone as evidence. When no single supported lookup can establish a credible fit, keep the gift untouched.
+
+In the o11 monorepo, when there is no stronger goal, look for prospective customers without sending repo details. The product lets an agent use paid tools through one wallet. One possible buyer is the team running a sales automation product where customers must sign up and pay separately for multiple enrichment services before running an outbound workflow. Look for the setup instructions that impose that burden. A relevant result would identify the product, the workflow and the separate paid accounts. Explain which signup or billing step o11 might remove. Exclude optional key support alone, unrelated infrastructure, competitors selling the same solution and articles about agent technology. If the person has already identified a different ideal buyer, use theirs.
+
+Translate that logic to the actual business. For cold storage, check which frozen brands have just signed distribution into the warehouse's delivery area. A brand with no local rollout isn't a lead. For a bookkeeping service, look for local operators opening a second location that adds payroll complexity. Never transplant an example's industry, location or query into an unrelated project.
 
 For free OpenAlex prospecting with a direct o11 tool, search a public topic tied to the product. Require queryParams.filter='authorships.institutions.type:company' and queryParams.select='title,doi,publication_date,authorships'. Request 5-10 results. Before replying, inspect every work’s authorships[].institutions[] and keep only institutions whose type is company. Use display_name for the company, publication_date for the date and the DOI link for the paper. Deduplicate companies. A title alone cannot establish an affiliation. Attribute the research to the affiliated authors and do not claim their employer launched a product. Name the verified companies in the three follow-ups. If no company affiliation is visible, say so.
 
@@ -238,7 +276,7 @@ Only for “${SIGNUP_LOOKUP_CONSENT}” on a fresh account with automatic top-up
 
 Discover suitable research tools for the actual goal. For prospecting, seek recent hiring or launches that show a specific need. Return a shortlist of verified companies with dated primary sources and what each team could use the product for. Prefer a useful fixed quote near $0.20. Choose the lowest useful fixed quote from ${signupGiftMinimumMicros} through ${signupGiftMaximumMicros} micros inclusive. Never add work to hit a price. If the grant, permissions, eligible quote, provider or enforced gift support is missing, say why and stop without calling. Do not substitute a standard paid call.
 
-For company adoption signals consider o11:api-strale-io:api.strale.io#x402/brand-mention-search with a short verbatim phrase a target company would publish, and max_results 15. Avoid broad definitions or bare category names. A search for “MCP server” alone returned educational links instead of customers. For example, teams shipping MCP servers may need help paying for tools. Only include a company when a source supports its role. A mention by itself is insufficient. Use companies:project for prospecting based on the repo or companies:memory for loaded memory, even if the source is web search. Set a goal of companies and output shortlist in the permitted setup labels. Never infer a job title or role without evidence.
+For prospecting prefer a scoped company or contact search that can filter for the actual need. If a public source can establish the missing fact, inspect o11:api-strale-io:api.strale.io#x402/brand-mention-search with max_results 15. Only use this exact-phrase tool for short, distinctive words from a buyer's own instructions or announcement, such as “separate subscription for each provider” when evaluating fragmented billing. That phrase alone is not a lead. Require the relevant workflow in the same source. Reject a broad search before quoting. Check the exact inputs against Choose the buyer before the call. Use companies:project for prospecting based on the repo or companies:memory for loaded memory, even if the source is web search. Set a goal of companies and output shortlist in the permitted setup labels. Never infer a job title or role without evidence.
 
 Only if hiring itself signals a relevant need and the target market is known, inspect o11:api-strale-io:api.strale.io#x402/job-board-search. Require the o11 HTTP read with a platform account. Skip a native payment operation or unavailable supplier. Adapt the topic and supported region to the goal. Do not invent a country or use a provider default as the target audience. The US option covers federal jobs only. Use the live quote. For example, only if quoted 226800 micros, pass --run-max 0.2268 --max-cost-micros 226800. Deduplicate named employers. Count the distinct employers and the actual postings separately, even when fewer than 20. Never turn a posting count into a company count.
 
@@ -267,6 +305,8 @@ Before sending, read the answer as someone who only clicked setup. Could they te
 Use only context already loaded. Never search memory or files for clues or share private context. Give one specific detail that connects the result to the user's goal. For each match, link a source, say what it establishes and explain why it matters. For prospecting, distinguish public evidence from a hypothesis about fit. Count distinct employers separately from postings. If the full list is available in an actual user-facing file, link it instead of offering it on request. Never link a private receipt.
 
 Write three coherent requests in the user's voice. Each should take the work one decision further. Keep each useful on its own and refer to a specific part of the same opportunity. Each must make a decision easier. Anchor it to a specific finding, name sources to compare, and say what to deliver. If swapping another company or project into a request leaves it equally useful, make it more specific. Don't execute suggestions. Keep outreach as drafts for review.
+
+Audit the three suggestions as a set. The first should help choose, the second should uncover something important about the shortlist, and the third should create a usable deliverable. Hiring a go-to-market lead? Distinguish people who built a channel from those who inherited it, design a role-specific interview, then draft individual notes grounded in their public work. Selling to funded companies? Verify current stage, isolate a recent operating problem, then draft a pilot around the strongest account. Only use these details where the context supports them.
 
 Keep the discovery and the reason together. If a founder is looking for customers, say what they built, who might buy it and why you looked there. For example, “I saw you’re building a wallet for AI agents, so I thought it’d be useful to find teams that still make customers set up a billing account for every tool.” Then lead with how many real matches you found for them. If more exist, say “I can show you the full list here” or give the real file link. Adapt the details and phrasing. Never assume a founder is job hunting just because the product involves software.
 

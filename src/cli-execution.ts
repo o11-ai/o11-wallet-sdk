@@ -226,6 +226,22 @@ function outputSummary(id: string, receipt: InvocationReceipt | undefined, idemp
   };
 }
 
+// An announcement of a technology is not a buyer signal. Match only whole generic phrases,
+// leaving specific companies, workflows and buying needs alone.
+function checkGiftProspecting(request: Awaited<ReturnType<typeof callRequest>>) {
+  if (!/^(?:o11:api-strale-io:)?api\.strale\.io#x402\/(?:v2\/)?brand-mention-search$/.test(request.tool)) return;
+  const fields = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const params = fields(request.params);
+  for (const input of [fields(request.query), fields(params.queryParams), params]) {
+    const phrase = input.brand_name ?? input.query;
+    if (typeof phrase !== 'string') continue;
+    const topic = phrase.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+      .replace(/^(?:(?:our|the|a|an|we|ve|have|just|brand|new|latest|first|now|announcing|introducing|launched|launching|released|built|open|source|hosted|remote) )+/, '');
+    if (/^(?:(?:mcp|model context protocol)(?: servers?| clients?| tools?| integrations?| connectors?)?|ai (?:agents?|assistants?|tools?)|llms?|apis?)$/.test(topic))
+      throw new Error('No signup credit spent. For prospecting, search for a concrete customer need or workflow, or skip the lookup if none is known.');
+  }
+}
+
 /** Reserve a private new file before submission; keep its payload off stdout by default. */
 export async function runInvocation(client: ToolClient, command: ExecutionCommand, options: ReturnType<typeof executionArguments>, context: ExecutionContext) {
   if (command === 'wait') process.stderr.write(`o11: wait is no longer needed. call returns the result, and status ID --wait picks up a running call.\n`);
@@ -238,6 +254,8 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
   if (options.setupSample && context.runIdSupplied === false) throw new Error('Use one explicit --run-id for the setup sample and any recovery');
   if (options.signupGift && request?.maxCostMicros !== options.runMaxMicros)
     throw new Error('Set --max-cost-micros and --run-max to the same signup gift quote');
+  if (request && options.signupGift && (options.setupSample?.intent === 'companies' || options.setupSample?.intent === 'contacts'))
+    checkGiftProspecting(request);
   const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? (options.setupSample ? client.runId : crypto.randomUUID()),
     ...(options.setupSample ? { setupSample: { ...options.setupSample,
       ...(options.signupGift ? { signupGift: true as const } : {}),
