@@ -35,22 +35,25 @@ const places = (profile?: string) => [file(profile), temporaryCopy(file(profile)
 /** A saved login clears these files when it changes (config.ts). A key from the environment can change without that. */
 const keyMark = (config: Pick<ToolConfig, 'apiKey' | 'refreshToken'>) => config.refreshToken ? undefined : createHash('sha256').update(config.apiKey).digest('hex').slice(0, 32);
 
+/** A read-only folder keeps its file until a command outside the sandbox. */
+const remove = (path: string) => { try { rmSync(path, { force: true }); } catch { /* Read-only. */ } };
+
 function read(profile?: string) {
   const found = places(profile).flatMap(path => {
     const text = readPrivate(path, limits.bytes);
     if (text === undefined) return [];
-    try { return [pending.parse(JSON.parse(text))]; } catch { rmSync(path, { force: true }); return []; }
+    try { return [pending.parse(JSON.parse(text))]; } catch { remove(path); return []; }
   });
   return found.sort((left, right) => right.timestamp.localeCompare(left.timestamp))[0];
 }
 /** The temporary folder is the second choice, and an older copy never stays beside a newer one. */
 function write(next: Pending, profile?: string) {
   const text = JSON.stringify(next), [first, second] = places(profile) as [string, string];
-  if (writePrivate(first, text)) rmSync(second, { force: true });
+  if (writePrivate(first, text)) remove(second);
   else writePrivate(second, text);
 }
 function clear(profile?: string) {
-  for (const path of places(profile)) try { rmSync(path, { force: true }); } catch { /* A read-only folder keeps it until a command outside the sandbox. */ }
+  for (const path of places(profile)) remove(path);
 }
 
 /** Saves what was just printed. `message` is the version that went out, without any claim the check left out. */

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.143
+
+- In a sandbox with a read-only config folder, what setup's last command keeps for the next chat is no longer lost.
+
 ## 0.1.142
 
 - `o11 mcp` sends usage events that are waiting when it starts, so a setup that ended with an offline command is counted by the next chat. In a sandbox that can't write to the config folder, those events wait in the temporary folder.

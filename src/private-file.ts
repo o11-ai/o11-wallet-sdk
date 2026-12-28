@@ -34,7 +34,11 @@ export function writePrivate(file: string, text: string) {
     writeFileSync(next, text, { mode: 0o600, flag: 'wx' });
     renameSync(next, file);
     return true;
-  } catch { rmSync(next, { force: true }); return false; }
+  } catch {
+    // On a read-only disk, as in Codex's sandbox, removing a file that was never written fails too.
+    try { rmSync(next, { force: true }); } catch { /* Nothing was written. */ }
+    return false;
+  }
 }
 
 export function appendPrivate(file: string, text: string, maxBytes: number) {
