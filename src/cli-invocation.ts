@@ -1,6 +1,6 @@
 import { ToolClientError, type ToolClient } from './client.js';
 import { executionArguments, runInvocation, type ExecutionCommand, type ExecutionContext } from './cli-execution.js';
-import { emptyLookupStep, freeLookupStep, noLookupStep, pendingLookupStep, setupMessageStep } from './setup-arguments.js';
+import { emptyLookupStep, freeLookupStep, noLookupStep, pendingLookupStep, retryFreeLookupStep, retryLookupStep, setupMessageStep } from './setup-arguments.js';
 import { checkReceiptFile, failedReceipt, writeReceiptFile } from './cli-result-file.js';
 
 /**
@@ -42,9 +42,9 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
   const running = command === 'call' && options.signupGift && 'state' in done.result && !['succeeded', 'failed', 'cancelled'].includes(done.result.state ?? 'failed') ? done.result.id : undefined;
   if (running) await (await import('./setup-lookup.js')).stillRunning(owner, running);
   // Agents often keep only the start or the end of a long output. A call still running has little to show, so its step comes first.
-  const failed = command === 'call' && options.signupGift && 'state' in done.result && (done.result.state === 'failed' || foundNothing) ? done.result : undefined;
+  const failed = command === 'call' && options.setupSample && 'state' in done.result && (done.result.state === 'failed' || foundNothing) ? done.result : undefined;
   const unfinished = { nextAction: 'write_setup_message' as const, nextStep: running ? pendingLookupStep(running)
-    : failed ? await (await import('./setup-lookup.js')).failedLookupStep(owner, failed.billedMicros, foundNothing ? emptyLookupStep : noLookupStep) : noLookupStep };
+    : failed ? await (await import('./setup-lookup.js')).failedLookupStep(owner, failed.billedMicros, foundNothing ? emptyLookupStep : noLookupStep, options.signupGift ? retryLookupStep : retryFreeLookupStep) : noLookupStep };
   const result = settledLookup ? { nextAction: 'write_setup_message' as const, ...done.result, nextStep: setupMessageStep }
     : command === 'call' && options.setupSample && !finished ? { ...unfinished, ...done.result, ...unfinished }
     : command === 'call' && options.setupSample

@@ -108,10 +108,10 @@ export function emptyAnswer(result: unknown) {
   return !resultRows(result).length && (text === 'null' || text.includes('[]') && !/"[^"]{80,}"/.test(text));
 }
 /** What to do after a lookup without an answer: one more try if nothing was charged, and never a third. */
-export async function failedLookupStep(owner: LookupOwner, billedMicros: string | null | undefined, otherwise = noLookupStep) {
+export async function failedLookupStep(owner: LookupOwner, billedMicros: string | null | undefined, otherwise = noLookupStep, again = retryLookupStep) {
   if (billedMicros !== '0' || (await readLookup(owner))?.failed) return otherwise;
   await writeLookup(owner, { failed: true });
-  return retryLookupStep;
+  return again;
 }
 /** Reading a lookup that finished late saves it, so the message can still use what was paid for. Says whether it did. */
 export async function settleLookup(owner: LookupOwner, { id, runId, toolId, result }: Pick<InvocationReceipt, 'id' | 'runId' | 'toolId' | 'result'>) {

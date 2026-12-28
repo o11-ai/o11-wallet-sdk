@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.141
+
+- A free setup search that is refused can be tried once more with another free tool, and the CLI names one. Before, only a lookup paid by the signup gift got a second try, so an account without the gift ended setup with nothing found.
+
 ## 0.1.140
 
 Setup runs as four commands: install, `o11 setup --finish`, one lookup, `o11 setup --message`.
