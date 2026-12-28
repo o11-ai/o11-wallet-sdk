@@ -1,9 +1,10 @@
-import { appendFileSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cliVersionHeader } from "./contracts/cli-version.js";
 import { telemetryRoot } from "./cli-install.js";
 import { installIdHeader } from "./cli-telemetry-context.js";
 import type { SpooledEvent } from "./cli-telemetry-events.js";
+import { appendPrivate, readPrivate, temporaryCopy } from "./private-file.js";
 
 /** A detached sender collects nearby commands for one second. The last command needs no later launch to send it. */
 const limits = { fileBytes: 128 * 1024, eventBytes: 2048, batch: 50, ageMs: 7 * 24 * 3600_000, timeoutMs: 3000 };
@@ -15,12 +16,33 @@ export function appendSpoolSync(events: SpooledEvent[]) {
   try {
     const lines = events.map(event => JSON.stringify(event)).filter(line => line.length <= limits.eventBytes);
     if (!lines.length) return;
+    const text = lines.join("\n") + "\n";
+    // An agent's sandbox may keep this command from writing here. The event then waits in the temporary folder.
+    if (!appendSpoolText(text)) appendPrivate(temporaryCopy(spoolFile()), text, limits.fileBytes);
+  } catch { /* Telemetry never affects a command. */ }
+}
+/** Says whether the folder could be written. A full spool drops the text and still counts. */
+function appendSpoolText(text: string) {
+  try {
     mkdirSync(telemetryRoot(), { recursive: true, mode: 0o700 });
     const size = (() => { try { return statSync(spoolFile()).size; } catch { return 0; } })();
-    const text = lines.join("\n") + "\n";
-    if (size + text.length > limits.fileBytes) return;
-    appendFileSync(spoolFile(), text, { mode: 0o600 });
-  } catch { /* Telemetry never affects a command. */ }
+    if (size + text.length <= limits.fileBytes) appendFileSync(spoolFile(), text, { mode: 0o600 });
+    return true;
+  } catch { return false; }
+}
+/** Brings back what a sandboxed command left in the temporary folder. Renamed first, so two commands never both take it. */
+function collectSandboxed() {
+  const left = temporaryCopy(spoolFile());
+  if (!existsSync(left)) return;
+  const taken = `${left}.${crypto.randomUUID()}`;
+  renameSync(left, taken);
+  const text = readPrivate(taken, limits.fileBytes);
+  if (!text || appendSpoolText(text)) rmSync(taken, { force: true });
+  else renameSync(taken, left);
+}
+/** Whether an earlier command left events to post. */
+export function spoolWaiting() {
+  try { return existsSync(temporaryCopy(spoolFile())) || statSync(spoolFile()).size > 0; } catch { return false; }
 }
 
 /** The background sender. Reads only the claimed file named in its environment; never the CLI's credentials. */
@@ -105,6 +127,7 @@ export function flushSpoolInBackground(options: FlushOptions) {
     const last = (() => { try { return statSync(marker).mtimeMs; } catch { return 0; } })();
     if (last && (options.now ?? Date.now()) - last < 30_000) return false;
     if (last) rmSync(marker, { force: true });
+    try { collectSandboxed(); } catch { /* It stays for the next command. */ }
     const claim = `telemetry.jsonl.${crypto.randomUUID()}.sending`;
     writeFileSync(marker, claim, { mode: 0o600, flag: "wx" });
     try {

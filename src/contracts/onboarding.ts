@@ -43,7 +43,7 @@ Run this once, right after sign-in:
 \`${setupPrefix(code)}o11 setup --verify-mcp --setup-labels ${setupLabels}\`
 Leave out --verify-mcp when only the CLI is connected. For MCP alone, include setupObservation {labels:"${setupLabels}"} on the first cards call if its schema allows it. Don't repeat it after it passes. The command that prints the message checks access again by itself.
 
-LABELS are categories for analytics. Fill them from what you already know about this person, use unknown for the rest, and leave out the flag if tracking is off, sharing is declined or nothing is known. Never send raw text, prompts, memory, filenames or identifiers. A single task doesn't establish a role or a habit. Labels never authorize contact.
+LABELS are categories for analytics. Fill them from what you already know about this person, use unknown for the rest, and leave out the flag if tracking is off, sharing is declined or nothing is known. Never put raw text, prompts, memory, filenames or identifiers in them. A single task doesn't establish a role or a habit. Labels never authorize contact.
 - Role: ${setupRoles.join(", ")}
 - Agent: ${setupAgents.join(", ")}
 - Usual use: ${setupUses.join(", ")}

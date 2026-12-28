@@ -69,7 +69,7 @@ export async function setupStatus(client: Pick<ToolClient, 'doctor' | 'connectio
 type SetupChecks = Awaited<ReturnType<typeof setupStatus>>;
 /** What the welcome message says about the setup itself. */
 const passedCheck = z.object({ origin: z.string(), profile: z.string().optional(), cardId: z.string().optional(), at: z.number(), status: z.string(), mcp: z.boolean(), registered: z.boolean().optional(), gift: z.boolean(), noGift: z.string().optional(), kits: z.array(z.string()).optional(), tries: z.number(), asked: z.array(z.number()).optional(), saved: z.number().optional() });
-type PassedCheck = z.infer<typeof passedCheck>;
+export type PassedCheck = z.infer<typeof passedCheck>;
 const checkPath = () => join(credentialDirectory(), setupFiles[0]);
 const checkFresh = 60 * 60_000, attempts = 3;
 
@@ -138,9 +138,10 @@ export async function recentCheck(origin: string, profile: string | undefined, v
  * The finished welcome message: what the check verified, and the agent's own words about its person. A claim the lookup
  * doesn't support is returned as a problem to fix, and a result it leaves out is asked about once. After two rewrites the
  * message is printed without the claim, so a setup always ends in one. Nothing here uses the network: a slow wallet can't
- * hold the message up, and an agent's sandbox can run it without asking anyone.
+ * hold the message up, and an agent's sandbox can run it without asking anyone. `printed` gets the message as it goes
+ * out and the lookup it describes, for the summary a later command sends (setup-summary.ts).
  */
-export async function welcomeReply(check: PassedCheck, message: SetupMessage) {
+export async function welcomeReply(check: PassedCheck, message: SetupMessage, printed?: (message: SetupMessage, lookup?: { runId?: string; invocationId?: string }) => void) {
   const { markSent, readLookup, saveList } = await import('./setup-lookup.js');
   const saved = await readLookup(check), lookup = saved?.lookup, claims = claimProblems(message, lookup), unknownKit = kitProblems(message, check.kits);
   const running = !saved?.sent && lookup?.free !== false ? saved?.attempt?.running : undefined;
@@ -157,5 +158,7 @@ export async function welcomeReply(check: PassedCheck, message: SetupMessage) {
   const sent = { ...rest, ...(claims.length ? {} : { found, examples }), ...(unknownKit.length ? {} : { kit }) };
   const shown = !claims.length && found && lookup, file = shown ? await saveList(check, examples) : undefined;
   await markSent(check).catch(() => undefined);
+  const { runId, invocationId } = lookup ?? { runId: saved?.attempt?.runId, invocationId: saved?.attempt?.running };
+  printed?.(sent, runId || invocationId ? { ...(runId ? { runId } : {}), ...(invocationId ? { invocationId } : {}) } : undefined);
   return { ...status, nextAction: 'send_setup_reply' as const, replyRule, setupReply: setupReply(sent, { gift: check.gift, noGift: check.noGift, ...(check.mcp ? { mcp: check.registered ? 'registered' as const : 'verified' as const } : {}), file, ...(shown ? { reach: reachCounts(lookup, examples), shownAll: resultRows(lookup!.result).length <= examples!.length } : {}) }) };
 }

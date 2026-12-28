@@ -457,12 +457,19 @@ async function defaultInstructions() {
   const agent = detectAgentHost(process.env, Boolean(process.stdin.isTTY && process.stdout.isTTY));
   return defaultInstructionsCheck(agent.host === 'terminal' || agent.host === 'script' ? undefined : agent.host);
 }
-/** The welcome message is plain text: an agent that picks fields out of JSON loses the rule about sending it. */
-async function printWelcome(welcome: Awaited<ReturnType<typeof import('./setup.js').welcomeReply>>) {
+/** The welcome message is plain text: an agent that picks fields out of JSON loses the rule about sending it. Its summary is saved once it is out. */
+async function printWelcome(check: import('./setup.js').PassedCheck, message: import('./contracts/setup-reply.js').SetupMessage, config: import('./config.js').ToolConfig) {
+  let save: (() => Promise<void>) | undefined;
+  const welcome = await (await import('./setup.js')).welcomeReply(check, message, (printed, lookup) => {
+    save = async () => (await import('./setup-summary.js')).saveSummary(printed, { profile, config, version, lookup });
+  });
   if (!('setupReply' in welcome)) process.exitCode = 2;
-  if (jsonOutput || !('setupReply' in welcome)) return print(welcome);
-  printLine(welcome.setupReply);
-  process.stderr.write(`\n${welcome.replyRule}\n`);
+  if (jsonOutput || !('setupReply' in welcome)) print(welcome);
+  else {
+    printLine(welcome.setupReply);
+    process.stderr.write(`\n${welcome.replyRule}\n`);
+  }
+  await save?.();
 }
 // The wallet API applies publicFacing to every response and error it sends, so the CLI prints them as received.
 // Bun can leave stdout nonblocking after an isTTY check. A single console.log then loses the
@@ -496,6 +503,8 @@ function print(value: unknown, detailed = false) {
 
 // Start the once-per-version count after the command's wallet is known.
 let installReport: Promise<void> | undefined;
+// A command that is online and signed in also sends the summary of a finished setup (setup-summary.ts), after its own work.
+let signedIn = false;
 // Usage events (cli-telemetry.ts): posted in the background after exit, off with DO_NOT_TRACK=1 or O11_TELEMETRY=0.
 const telemetry = startCliTelemetry(version, process.argv.slice(2), isWalletCommand);
 try {
@@ -611,12 +620,12 @@ try {
     if (helpTarget === 'sandbox' && ownArgs.includes('--provider')) { const config = await readConfig(profile); const client = new ToolClient({ ...config, cardId, runId, tokenProvider: profileTokenProvider(profile, config) }); print(await client.sandbox({ action: 'help', provider: (await import('./contracts/sandboxes.js')).sandboxProviderSchema.parse(ownArgs[ownArgs.indexOf('--provider') + 1]) })); }
   } else if (offline && setupMessage) {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY ? undefined : await activeKeyProfile());
-    const config = await readConfig(profile, { refresh: false }), { recentCheck, welcomeReply } = await import('./setup.js');
+    const config = await readConfig(profile, { refresh: false }), { recentCheck } = await import('./setup.js');
     telemetry.profile(profileKind(profile, config)); telemetry.wallet(config.baseUrl);
     const passed = await recentCheck(new URL(config.baseUrl).origin, profile, false);
     if (!passed) throw new Error('This message describes a finished setup check, and there is none from the last hour. Run o11 setup --verify-mcp, then this command again.');
     telemetry.setupChecked(passed.status);
-    await printWelcome(await welcomeReply(passed, setupMessage));
+    await printWelcome(passed, setupMessage, config);
   } else if (command === '--version' || command === 'version') {
     print({ product: 'wallet', package: '@o11/sdk', version });
   } else if (command === 'keys') {
@@ -662,15 +671,18 @@ try {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     if (cardId) throw new Error('Use ostack without --card. Runs use the card your login allows.');
     const { ostackCommand } = await import('./cli-ostack.js');
+    signedIn = true;
     // ostack prints its own failure; its stable code is what telemetry keeps.
     process.exitCode = await ostackCommand(args, profile, code => telemetry.ostackFailed(code), dryRun);
   } else if (command === 'mcp') {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     if (cardId || runId) throw new Error('Use mcp with --profile only; pass cardId and runId in tool arguments.');
     const { serveMcp } = await import('./mcp.js');
+    // Setup ends offline, and every new chat starts this bridge: it sends what the last command left, in the background.
+    telemetry.flushWaiting();
     // A bridge that fell back to feedback only keeps running (exit 0); its event still says why.
     const { degraded } = await serveMcp(profile);
-    if (degraded !== undefined) telemetry.failed(degraded);
+    if (degraded !== undefined) telemetry.failed(degraded); else signedIn = true;
   } else if (command === 'login') {
     const emailCode = args.includes('--code-stdin') || args.includes('--email');
     const mcpCode = args.includes('--mcp');
@@ -742,6 +754,7 @@ try {
     const config = await readConfig(profile);
     const tokenProvider = profileTokenProvider(profile, config);
     const client = new ToolClient({ ...config, cardId, runId, tokenProvider, dryRun });
+    signedIn = !dryRun;
     telemetry.profile(profileKind(profile, config)); telemetry.wallet(config.baseUrl); telemetry.run(client.runId);
     walletOrigin = new URL(config.baseUrl).origin;
     // Agents copy nextCommand verbatim; the plain command name works wherever o11 is this CLI.
@@ -756,14 +769,14 @@ try {
         break;
       }
       case 'setup': {
-        const { recentCheck, rememberCheck, setupKits, setupStatus, unsentMessage, welcomeReply } = await import('./setup.js');
+        const { recentCheck, rememberCheck, setupKits, setupStatus, unsentMessage } = await import('./setup.js');
         if (finish && (profile || client.origin !== finish.origin)) throw new Error('The selected wallet changed. Check the active profile.');
         const verifyMcp = Boolean(finish) || args.includes('--verify-mcp');
         // The check already passed, so the message is only written here. A slow wallet can't hold it up.
         const passed = setupMessage ? await recentCheck(client.origin, profile, verifyMcp) : undefined;
         if (setupMessage && passed) {
           telemetry.setupChecked(passed.status);
-          await printWelcome(await welcomeReply(passed, setupMessage));
+          await printWelcome(passed, setupMessage, config);
           alreadyPrinted = true;
           break;
         }
@@ -784,7 +797,7 @@ try {
         }
         const check = await rememberCheck(client.origin, profile, checks, kits);
         if (check && setupMessage) {
-          await printWelcome(await welcomeReply(check, setupMessage));
+          await printWelcome(check, setupMessage, config);
           alreadyPrinted = true;
           break;
         }
@@ -1064,7 +1077,7 @@ try {
   if (!stopped && args.includes('--signup-gift')) console.error((await import('./setup-arguments.js')).noLookupStep);
   process.exitCode = stopped ? 0 : 1;
 }
-await installReport;
+await Promise.all([installReport, signedIn ? import('./setup-summary.js').then(({ sendSummary }) => sendSummary({ profile, version })) : undefined]);
 // Bun's fetch reports a failed connection as an error with a string code and a timeout as a DOMException; its
 // wording names fetch() internals, so print the code and the next step instead.
 function networkErrorMessage(error: unknown) {

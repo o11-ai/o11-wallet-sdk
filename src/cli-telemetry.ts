@@ -5,7 +5,7 @@ import { walletOrigin } from "./access-tokens.js";
 import { disableCliTelemetry, lastWalletResponse, noteAgentHost, notedMcpClient, useInstallId } from "./cli-telemetry-context.js";
 import { classifyError, commandName, flagNames, loginFailureProperties, loginFailureReason, ostackFailureProperties, runEnvironment, subcommandName, telemetryEvent,
   type LoginMethod, type ProfileKind, type SpooledEvent } from "./cli-telemetry-events.js";
-import { appendSpoolSync, flushSpoolInBackground } from "./cli-telemetry-spool.js";
+import { appendSpoolSync, flushSpoolInBackground, spoolWaiting } from "./cli-telemetry-spool.js";
 import { compiledCli } from "./cli-update.js";
 import { reportOutcomeProperties } from "./cli-report-telemetry.js";
 import { sandboxOutcomeProperties } from "./cli-sandbox-telemetry.js";
@@ -58,7 +58,7 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
   let flags = command === "setup" ? setupFlagNames() : flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));
   // Global argument validation can fail before command() gets the parsed arguments.
   if (command === "setup" && argv.includes("--finish")) state.origin = signInOrigin(argv);
-  let environment: Properties = {}, agent: AgentHost | undefined;
+  let environment: Properties = {}, agent: AgentHost | undefined, flush = () => {};
   let setupCheck: { status: string; at: number } | undefined;
   let finish: { outcome: string; at: number } | undefined;
   // Keep the bridge check comparable to older versions and time the combined command separately.
@@ -111,12 +111,13 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     environment = runEnvironment(process.env, { stdin: isatty(0), stdout: isatty(1) }, { version, standalone: compiledCli }, agent);
     // Wallet requests carry the same host, so the wallet's own events can be split by the agent that ran the CLI.
     noteAgentHost(agent);
+    flush = () => { if (id) flushSpoolInBackground({ origin: reportOrigin, installId: id, version }); };
     // After an auto-update hand-off the updated child records this command itself (auto_update: child), so the parent stays quiet.
     process.once("exit", code => {
       if (state.autoUpdate || !id || !state.origin) return;
       appendSpoolSync([withOrigin(commandEvent(code))]);
-      // An offline command keeps its event here. The next command posts it.
-      if (!state.offline) flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
+      // An offline command keeps its event here. The next command posts it, or `o11 mcp` when a new chat starts it.
+      if (!state.offline) flush();
     });
   }
   function defaultBlockProperty(host: string | undefined): Properties {
@@ -164,6 +165,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     /** This process hands over to the updated CLI, which records the same command itself. */
     autoUpdate() { state.autoUpdate = true; },
     offline() { state.offline = true; },
+    /** `o11 mcp` lives as long as its chat, so it posts what earlier commands left when it starts and not only when it ends. */
+    flushWaiting() { if (spoolWaiting()) flush(); },
     setupFinished,
     setupChecked(status: string) { setupCheck = { status, at: Date.now() }; },
     loginStarted(method: LoginMethod, step: LoginStep = "single") {

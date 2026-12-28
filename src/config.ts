@@ -5,6 +5,7 @@ import { z } from "zod";
 import { tokenRequest, walletOrigin } from "./access-tokens.js";
 import { serializedTokenProvider, TokenNotRenewableError, type AccessTokenProvider } from "./token-provider.js";
 import { AccessEndedError, CredentialSourceError, NotLoggedInError } from "./login-errors.js";
+import { temporaryCopy } from "./private-file.js";
 
 const schema = z.object({ baseUrl: z.url(), apiKey: z.string().startsWith("o11_"), resource: z.url().optional(), refreshToken: z.string().min(40).optional(), expiresAt: z.number().int().positive().optional(), refreshState: z.enum(["uncertain", "ended"]).optional(),
   /** A partner key acts for this customer (X-Customer). Read from O11_CUSTOMER with an environment key; never saved. */
@@ -127,12 +128,18 @@ async function writeConfig(config: ToolConfig, profile?: string) {
     await rm(temporary, { force: true });
   }
 }
-/** What a setup keeps between its commands: the check it passed, the lookup its welcome message describes, and that lookup's list journals. */
-export const setupFiles = ["setup-check.json", "setup-lookup.json", "setup-lists"] as const;
+/** What a setup keeps between its commands: the check it passed, the lookup its welcome message describes, that lookup's list journals, and the summary still to send. */
+export const setupFiles = ["setup-check.json", "setup-lookup.json", "setup-lists", "setup-summary.json"] as const;
+/** The summary is about whoever was signed in when it was written, so it never outlives that sign-in. */
+async function clearSummary(profile?: string) {
+  const file = join(credentialDirectory(profile), setupFiles[3]);
+  await Promise.all([file, temporaryCopy(file)].map(path => rm(path, { force: true })));
+}
 /** Saves a new sign-in. An earlier setup's files belong to whoever was signed in before, so they go. */
 export async function saveConfig(config: ToolConfig, profile?: string) {
   await withConfigLock(profile, () => writeConfig(config, profile));
   await Promise.all(setupFiles.map(file => rm(join(credentialDirectory(profile), file), { recursive: true, force: true })));
+  await clearSummary(profile);
 }
 export async function clearConfig(profile?: string) {
   await withConfigLock(profile, async () => {
@@ -149,5 +156,6 @@ export async function clearConfig(profile?: string) {
       }
     }
     await rm(path(profile), { force: true });
+    await clearSummary(profile);
   });
 }

@@ -12,7 +12,8 @@ import { credentialDirectory } from "./config.js";
  * (cli-telemetry.ts): the command and subcommand, flag names (never their values), exit code, duration, the class of any
  * error with the wallet's status, error code and request IDs, how the CLI was signed in, and whether it ran in CI, a
  * terminal or a coding agent. Timed setups also include the start second, elapsed time, setup code and check result. Never arguments, tool inputs or results, files, keys or email addresses.
- * DO_NOT_TRACK=1 or O11_TELEMETRY=0 turns all of it off: no install ID header, no spool file, no events.
+ * A finished setup's summary is separate: it goes to the signed-in account (setup-summary.ts).
+ * DO_NOT_TRACK=1 or O11_TELEMETRY=0 turns all of it off: no install ID header, no spool file, no events, no summary.
  */
 export function installTrackingEnabled(env: Record<string, string | undefined> = process.env) {
   if (env.NODE_ENV === "test") return false;

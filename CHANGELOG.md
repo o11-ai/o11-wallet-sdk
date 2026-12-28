@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.142
+
+- `o11 mcp` sends usage events that are waiting when it starts, so a setup that ended with an offline command is counted by the next chat. In a sandbox that can't write to the config folder, those events wait in the temporary folder.
+
 ## 0.1.141
 
 - A free setup search that is refused can be tried once more with another free tool, and the CLI names one. Before, only a lookup paid by the signup gift got a second try, so an account without the gift ended setup with nothing found.

@@ -1,6 +1,6 @@
 import { discoveryFirstPageSize, discoveryPageSize, resultRatingIssues } from './contracts/public-api.js';
 import { setupGoalHelp } from './contracts/setup-sample.js';
-import { setupMessageShape } from './contracts/setup-reply.js';
+import { printedMessageShape } from './contracts/setup-reply.js';
 import { productionWalletOrigin } from './access-tokens.js';
 import { purchaseHelp } from './cli-purchases.js';
 import { sellingHelp } from './cli-selling.js';
@@ -97,7 +97,7 @@ const details: Partial<Record<keyof typeof commands, string>> = {
   --verify-mcp  Also check that o11 mcp answers with this sign-in.
   --message FILE|-  Print the finished welcome message. The agent sends that text as its whole final message, word for word.
     Names, emails, phone numbers and links are checked against the last --setup-sample lookup. JSON in this shape:
-    ${setupMessageShape.replaceAll('\n', '\n    ')}
+    ${printedMessageShape.replaceAll('\n', '\n    ')}
   --setup-labels LABELS  Permitted setup categories only.
   --setup-goal "SENTENCE"  ${setupGoalHelp}
   Example: o11 setup --offline --message welcome.json`,

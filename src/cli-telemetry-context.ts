@@ -31,6 +31,8 @@ let bridge: "pending" | "start" | "sending" | "open" | undefined;
 export function noteAgentHost(host: AgentHost | undefined) {
   if (enabled) agentHost = host;
 }
+/** The same agent, for a file sent by a later command that another agent may run (setup-summary.ts). */
+export const notedAgentHost = () => agentHost;
 /** `o11 mcp` is about to connect to the wallet for an agent that has not spoken yet. */
 export function noteMcpBridge() {
   if (enabled) bridge = "pending";

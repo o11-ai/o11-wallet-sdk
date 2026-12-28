@@ -15,7 +15,8 @@ import { emptyLookupStep, noLookupStep, retryLookupStep, setupLookupWaitMs, setu
 
 const attempt = z.object({ request: z.string(), runId: z.uuid(), micros: z.string(), intent: z.string().optional(), running: z.string().optional() });
 const lookup = z.object({ request: z.string(), intent: z.string().optional(), free: z.boolean(), prices: z.array(z.string()).optional(), result: z.unknown(), answers: z.array(z.unknown()).optional(),
-  file: z.string().optional(), written: z.string().optional() });
+  /** Which run and call answered, for the summary of the setup (setup-summary.ts). A list of calls has only its run. */
+  runId: z.string().optional(), invocationId: z.string().optional(), file: z.string().optional(), written: z.string().optional() });
 /**
  * What setup knows about its one lookup: the paid attempt, recorded before any money moves, and the answer the welcome
  * message describes, with what it cost so the message can leave that out. They are kept apart so that neither a refused attempt nor a later free search loses a paid answer.
@@ -90,10 +91,10 @@ export async function giftLookup(client: Pick<ToolClient, 'inspect' | 'quote' | 
 }
 
 /** Keeps what a setup lookup returned, so the welcome message can be checked against it. A free search never replaces a paid answer still to be described. */
-export async function finishLookup(owner: LookupOwner, call: LookupRequest, result: unknown, { intent, free, billedMicros }: { intent?: string; free: boolean; billedMicros?: string | null }) {
+export async function finishLookup(owner: LookupOwner, call: LookupRequest, result: unknown, { intent, free, billedMicros, runId, invocationId }: { intent?: string; free: boolean; billedMicros?: string | null; runId?: string | null; invocationId?: string }) {
   const earlier = await readLookup(owner);
   if (free && earlier?.lookup?.free === false && !earlier.sent) return;
-  await keepLookup(owner, { request: requestKey(call), ...(intent ? { intent } : {}), free, ...(billedMicros ? { prices: [billedMicros] } : {}), result });
+  await keepLookup(owner, { request: requestKey(call), ...(intent ? { intent } : {}), free, ...(billedMicros ? { prices: [billedMicros] } : {}), result, ...(runId ? { runId } : {}), ...(invocationId ? { invocationId } : {}) });
   // Saved now, because the message is written offline, where a sandbox may not let the CLI write to the home folder.
   if (!free) await saveList(owner);
 }
@@ -119,7 +120,7 @@ export async function settleLookup(owner: LookupOwner, { id, runId, toolId, resu
   // The call that was left running is known by its ID. One whose shell was killed first is known by its run and tool, since other calls may share the run.
   const same = paid?.running ? paid.running === id : paid?.runId === runId && toolOf(paid?.request) === shortName(toolId);
   if (!paid?.intent || !same || saved?.sent || saved?.lookup?.free === false) return false;
-  await keepLookup(owner, { request: paid.request, intent: paid.intent, free: false, result });
+  await keepLookup(owner, { request: paid.request, intent: paid.intent, free: false, result, runId: paid.runId, invocationId: id });
   await saveList(owner);
   return true;
 }
@@ -216,7 +217,7 @@ export async function giftBatch(client: ToolClient, options: BatchArguments & { 
   const reasons = [...new Set([...errors, ...results.flatMap(entry => 'reason' in entry && entry.reason ? [entry.reason] : [])])].slice(0, 3);
   if (!found.length) return { exitCode: exitCode || 2, result: { nextAction: 'write_setup_message' as const, ...summary, ...(reasons.length ? { reasons } : {}),
     nextStep: summary.remaining ? noLookupStep : await failedLookupStep(owner, summary.billedMicros, summary.succeeded ? emptyLookupStep : noLookupStep) } };
-  await keepLookup(owner, { request, intent, free: false, prices: [estimatedMicros, summary.billedMicros], result: found, ...(people ? {} : { answers: paid.map(({ asked, answer }) => ({ ...asked, answer })) }) });
+  await keepLookup(owner, { request, intent, free: false, prices: [estimatedMicros, summary.billedMicros], result: found, runId: summary.runId, ...(people ? {} : { answers: paid.map(({ asked, answer }) => ({ ...asked, answer })) }) });
   const file = await saveList(owner);
   // Short enough to survive a cut-off screen: who, where they work and how to reach them. The saved list has every field, and o11 status ID every answer.
   const contactList = people && found.some(named), calls = results.flatMap(entry => 'invocationId' in entry && entry.invocationId ? [entry.invocationId] : []);

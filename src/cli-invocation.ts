@@ -30,7 +30,7 @@ export async function executeInvocation(client: ToolClient, command: ExecutionCo
     // A gift lookup that found nothing and wasn't charged isn't the one to describe. It may be tried once more.
     foundNothing = !!request && !!options.signupGift && receipt.billedMicros === '0' && emptyAnswer(receipt.result);
     if (foundNothing) return;
-    if (request) await finishLookup(whose, request, receipt.result, { intent: options.setupSample?.intent, free: !options.signupGift, billedMicros: receipt.billedMicros });
+    if (request) await finishLookup(whose, request, receipt.result, { intent: options.setupSample?.intent, free: !options.signupGift, billedMicros: receipt.billedMicros, runId: receipt.runId, invocationId: receipt.id });
     else settledLookup = await settleLookup(whose, receipt);
   }).catch(async (error: unknown) => {
     // A refusal before any receipt still replaces the file, so a scheduler never reads an earlier run's receipt.

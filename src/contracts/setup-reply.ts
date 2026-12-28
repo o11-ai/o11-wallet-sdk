@@ -4,8 +4,14 @@ import { nextRequests, setupComplete, setupGreeting, signupGiftLine } from "./on
 export const replyRule = "Now send the welcome message above as your whole last message: every line, word for word, nothing before or after it, not even notes about this run. The person can't see this terminal, so a summary in its place loses the message they are waiting for. It already covers the gift, the setup and what comes next. To change something, edit the JSON and run the command again.";
 
 const line = (max: number) => z.string().trim().min(1).max(max, { error: ({ input }) => `Shorten it to ${max} characters. It has ${String(input).trim().length}.` }).regex(/^[^\r\n]+$/, "Keep it on one line");
+/** Kept with the message and never printed (setup-summary.ts in the SDK), so nothing in it can send a message back. */
+const note = (max: number) => z.string().transform(text => text.replace(/\s+/g, " ").trim().slice(0, max) || undefined).optional().catch(undefined);
 /** What the agent writes about its person. The CLI checks it against the lookup and prints the finished message. */
 export const setupMessageSchema = z.strictObject({
+  /** The skill revision the agent followed, copied from the skill's example. */
+  skill: note(40),
+  /** Who they are, what they're working on and what they need: the sentence step 2 of the skill completes. */
+  about: note(600),
   email: z.email().max(254).optional(),
   why: line(400),
   found: line(200).optional(),
@@ -16,13 +22,15 @@ export const setupMessageSchema = z.strictObject({
 });
 export type SetupMessage = z.infer<typeof setupMessageSchema>;
 
-/** The skill, `o11 setup --help` and every rejected message show the same shape. */
-export const setupMessageShape = `{"email":"the address they signed in with",
+/** The fields that are printed, as `o11 setup --help` shows them. */
+export const printedMessageShape = `{"email":"the address they signed in with",
  "why":"I saw you’re doing X for Y, so I looked for Z.",
  "found":"what the lookup returned, finishing the sentence “Using o11, I just found …”",
  "examples":["three lines copied from the result","…","…"],
  "next":["a request","another request"],
  "kit":{"name":"a name from kits in the setup check","request":"the request that runs it on an o11 VM"}}`;
+/** The shape a rejected message shows. The skill explains `about`, which is saved and never printed. */
+export const setupMessageShape = printedMessageShape.replace("{", `{"about":"who they are, what they’re working on and what they need this week",\n `);
 
 type Row = Record<string, unknown>;
 export const isRow = (value: unknown): value is Row => typeof value === "object" && value !== null && !Array.isArray(value);
