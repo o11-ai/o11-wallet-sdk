@@ -31,25 +31,52 @@ export function profileKind(profile: string | undefined, config: { refreshToken?
   return config.refreshToken ? "oauth" : "key";
 }
 
+// Even rejected arguments can look like flags. Keep only known setup options, never arbitrary input.
+const setupFlags = new Set([
+  "--finish", "--code-stdin", "--host", "--server", "--save-preference", "--signup-gift", "--source", "--buyer-phrase",
+  "--lookup", "--input", "--setup-sample", "--setup-labels", "--setup-goal", "--verify-mcp", "--skip-mcp", "--message", "--offline",
+  "--profile", "--card", "--run-id", "--intent", "--json", "-j", "--help", "-h", "--dry-run",
+]);
+
+function signInOrigin(args: string[]) {
+  const targets = args.flatMap((arg, index) => arg === "--server" ? [args[index + 1] ?? ""]
+    : arg.startsWith("--server=") ? [arg.slice("--server=".length)] : []);
+  return targets.length > 1 ? undefined : reportOrigin(targets[0]);
+}
+
 export function startCliTelemetry(version: string, argv: string[], known: (name: string) => boolean) {
   const enabled = installTrackingEnabled();
   if (!enabled) disableCliTelemetry();
   const state: { command: string; subcommand?: string; phase: "parse" | "run"; error?: Properties; profileKind?: ProfileKind;
-    runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; login?: { attemptId?: string; step: LoginStep; setupCode?: string; method: LoginMethod; started: number; auth?: LoginAuth } } =
+    runId?: string; origin?: string; transport: "http" | "mcp_stdio"; autoUpdate?: boolean; offline?: boolean; login?: { attemptId?: string; step: LoginStep; setupCode?: string; method: LoginMethod; started: number; auth?: LoginAuth } } =
     { command: "other", phase: "parse", transport: "http", origin: reportOrigin() };
   // A report's words are free text, so only the command's own flag names are kept.
   const valued = ['--profile', '--card', '--run-id', '--intent'];
   const command = argv.filter((value, index) => !value.startsWith('-') && !valued.includes(argv[index - 1] ?? '') && value !== 'wallet')[0];
   const reporting = command === 'report' || command === 'feedback';
-  const flags = flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));
+  const setupFlagNames = () => flagNames(argv.filter(value => value === "--" || setupFlags.has(value.split("=", 1)[0]!)));
+  let flags = command === "setup" ? setupFlagNames() : flagNames(argv).filter(name => !reporting || reportFlagNames.includes(name));
+  // Global argument validation can fail before command() gets the parsed arguments.
+  if (command === "setup" && argv.includes("--finish")) state.origin = signInOrigin(argv);
   let environment: Properties = {}, agent: AgentHost | undefined;
   let setupCheck: { status: string; at: number } | undefined;
+  let finish: { outcome: string; at: number } | undefined;
+  // Keep the bridge check comparable to older versions and time the combined command separately.
+  function setupFinished(outcome: string) {
+    if (enabled && state.command === "setup" && flags.includes("--finish") &&
+        ["verified", "skipped", "check_receipt", "not_ready", "failed"].includes(outcome)) {
+      finish = { outcome, at: Date.now() };
+    }
+  }
   function setupProperties(): Properties {
     if (state.command !== "setup") return {};
-    const now = setupCheck?.at ?? Date.now(), start = setupStart(now), code = explicitSetupCode();
+    const now = setupCheck?.at ?? finish?.at ?? Date.now(), start = setupStart(now), code = explicitSetupCode();
     if (!start && !code) return {};
     return { ...(setupCheck ? { setup_status: setupCheck.status } : {}), ...(code ? { setup_code: code } : {}),
-      ...(start ? { setup_started_at_s: start, setup_elapsed_ms: now - start * 1000 } : {}) };
+      ...(start ? { setup_started_at_s: start, setup_elapsed_ms: now - start * 1000 } : {}),
+      ...(finish ? { setup_finish: finish.outcome } : {}),
+      ...(finish && start && finish.at >= now && setupStart(finish.at) === start
+        ? { setup_finish_elapsed_ms: finish.at - start * 1000 } : {}) };
   }
   const commandEvent = (exitCode: number): SpooledEvent => {
     const last = lastWalletResponse, client = notedMcpClient();
@@ -88,7 +115,8 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     process.once("exit", code => {
       if (state.autoUpdate || !id || !state.origin) return;
       appendSpoolSync([withOrigin(commandEvent(code))]);
-      flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
+      // An offline command keeps its event here. The next command posts it.
+      if (!state.offline) flushSpoolInBackground({ origin: reportOrigin, installId: id, version });
     });
   }
   function defaultBlockProperty(host: string | undefined): Properties {
@@ -110,10 +138,12 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     /** The command as parsed: allow-listed name and subcommand only. */
     command(command: string | undefined, args: string[]) {
       state.command = commandName(command, known);
-      // Resolve the sign-in target before either step writes its first event.
-      if (command === "login" && args.includes("--server")) {
-        const index = args.indexOf("--server");
-        state.origin = index === args.lastIndexOf("--server") ? reportOrigin(args[index + 1] ?? "") : undefined;
+      if (command === "setup") {
+        flags = setupFlagNames();
+      }
+      // The parent can fail before the email login child saves a verified wallet.
+      if (command === "login" || (command === "setup" && args.includes("--finish"))) {
+        state.origin = signInOrigin(args);
       }
       state.subcommand = state.command === "other" ? undefined : subcommandName(state.command, args[0]);
       if (state.command === "mcp") state.transport = "mcp_stdio";
@@ -125,11 +155,16 @@ export function startCliTelemetry(version: string, argv: string[], known: (name:
     /** The wallet this command talks to; its events are posted there. */
     wallet(baseUrl: string) { try { const origin = walletOrigin(baseUrl); state.origin = origin; } catch { /* default origin */ } },
     run(runId: string) { state.runId = runId; },
-    failed(error: unknown) { state.error = classifyError(error, state.phase, state.command); },
+    failed(error: unknown) {
+      state.error = classifyError(error, state.phase, state.command);
+      if (!finish) setupFinished("failed");
+    },
     /** ostack and kit print their own failure; this keeps its stable code. */
     ostackFailed(code: string) { state.error = ostackFailureProperties(code); },
     /** This process hands over to the updated CLI, which records the same command itself. */
     autoUpdate() { state.autoUpdate = true; },
+    offline() { state.offline = true; },
+    setupFinished,
     setupChecked(status: string) { setupCheck = { status, at: Date.now() }; },
     loginStarted(method: LoginMethod, step: LoginStep = "single") {
       state.login = { method, step, attemptId: enabled ? crypto.randomUUID() : undefined, setupCode: enabled ? loginSetupCode() : undefined, started: performance.now() };

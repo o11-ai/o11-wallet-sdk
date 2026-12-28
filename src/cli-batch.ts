@@ -3,13 +3,16 @@ import { appendFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { RUN_CEILING_REASON } from './contracts/invocation-run.js';
+import { sampleLabels } from './contracts/setup-sample.js';
 import { ToolCallError, ToolClientError, type InvocationReceipt, type ToolClient } from './client.js';
 import { loadRows, parseMap, rowParams, rowSource, type FieldMap, type Row } from './cli-batch-rows.js';
 import { fundingLinks } from './cli-funding-links.js';
 
-const usage = 'Use o11 batch TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN ...] [--input JSON|@FILE] [--run-max USD] [--journal FILE] [--concurrency 1-8] [--max-cost-micros N] [--retry-failed]';
+/** Someone is waiting on a setup lookup and its whole price is agreed up front, so its short list goes out together. */
+const giftConcurrency = 20;
+const usage = 'Use o11 batch TOOL_ID --rows FILE|INVOCATION_ID [--map FIELD=COLUMN ...] [--input JSON|@FILE] [--run-max USD] [--journal FILE] [--concurrency 1-8] [--max-cost-micros N] [--retry-failed] [--setup-sample INTENT:SOURCE --signup-gift]';
 export type BatchArguments = { tool: string; rows: string; map: FieldMap; input?: string; runMaxMicros?: string; journal?: string;
-  maxCostMicros?: string; concurrency: number; retryFailed?: boolean };
+  maxCostMicros?: string; concurrency: number; retryFailed?: boolean; setupSample?: NonNullable<ReturnType<typeof sampleLabels>> };
 
 /** `--run-max 0.25` or `$0.25`: US dollars, up to six decimals, as micros. */
 export function dollarsToMicros(value: string | undefined) {
@@ -21,12 +24,20 @@ export function batchArguments(values: string[]): BatchArguments {
   const tool = values[0];
   if (!tool || tool.startsWith('-')) throw new Error(usage);
   const parsed: Partial<BatchArguments> & { map: FieldMap } = { tool, map: [] };
+  let gift = false;
   for (let index = 1; index < values.length; index++) {
     const flag = values[index]!;
     if (flag === '--retry-failed') { parsed.retryFailed = true; continue; }
+    if (flag === '--signup-gift') { gift = true; continue; }
     const value = values[++index];
     if (value === undefined || value.startsWith('--')) throw new Error(`Supply a value after ${flag}. ${usage}`);
     if (flag === '--map') { parsed.map.push(parseMap(value)); continue; }
+    if (flag === '--setup-sample') {
+      const [intent, sources, extra] = value.split(':');
+      parsed.setupSample = sampleLabels({ intent, sources: sources?.split(',') });
+      if (!parsed.setupSample || extra !== undefined) throw new Error('Use --setup-sample INTENT:SOURCE[,SOURCE] with only the categories in o11 call --help');
+      continue;
+    }
     const name = ({ '--rows': 'rows', '--input': 'input', '-i': 'input', '--run-max': 'runMaxMicros', '--journal': 'journal',
       '--max-cost-micros': 'maxCostMicros', '--concurrency': 'concurrency' } as const)[flag];
     if (!name) throw new Error(`Unknown batch flag ${flag}. ${usage}`);
@@ -41,7 +52,15 @@ export function batchArguments(values: string[]): BatchArguments {
   if (!parsed.rows) throw new Error(usage);
   const fields = parsed.map.map(entry => entry.field);
   if (new Set(fields).size !== fields.length) throw new Error('Map each field once');
-  return { ...parsed, tool, rows: parsed.rows, concurrency: parsed.concurrency ?? 1 };
+  if (gift !== Boolean(parsed.setupSample)) throw new Error('A signup gift list takes both --setup-sample INTENT:SOURCE and --signup-gift');
+  return { ...parsed, tool, rows: parsed.rows, concurrency: gift ? giftConcurrency : parsed.concurrency ?? 1 };
+}
+
+/** The fields every row shares, from --input. */
+export async function sharedInput(value: string | undefined, read: (path: string) => Promise<string> = path => readFile(path, 'utf8')) {
+  const input = value === undefined ? {} : JSON.parse(value.startsWith('@') ? await read(value.slice(1)) : value) as unknown;
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('--input takes a JSON object of fields every row shares');
+  return input as Row;
 }
 
 const rowStates = ['sent', 'pending', 'stopped', 'queued', 'executing', 'waiting', 'succeeded', 'failed', 'cancelled', 'unknown', 'awaiting_approval'] as const;
@@ -132,6 +151,12 @@ const stopText: Record<Stop['reason'], string> = {
   unauthorized: 'The API key was refused. Sign in again, then run the same command again; finished rows are not sent again.',
 };
 
+/** Where a batch keeps its journal: the same tool, mapping, shared fields and rows always resume the same one. */
+export function batchJournal({ tool, map }: Pick<BatchArguments, 'tool' | 'map'>, input: Row, source: Awaited<ReturnType<typeof rowSource>>, folder = '.') {
+  const shape = hash({ map, input });
+  return { shape, path: `${folder}/o11-batch-${hash({ tool, shape, rows: source.kind === 'file' ? resolve(source.path) : source.id }).slice(0, 12)}.jsonl` };
+}
+
 /**
  * Runs one route (or tool) call per row. A row's idempotency key comes from the run, the tool and the row's own
  * fields, so it stays the same when the file gains, loses or reorders rows, and a run killed at any point restarts
@@ -140,16 +165,13 @@ const stopText: Record<Stop['reason'], string> = {
  */
 export async function runBatch(client: BatchClient, options: BatchArguments & { runId?: string; cwd?: string; walletOrigin?: string },
   read: (path: string) => Promise<string> = path => readFile(path, 'utf8')) {
-  const input = options.input === undefined ? {} : JSON.parse(options.input.startsWith('@') ? await read(options.input.slice(1)) : options.input) as unknown;
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) throw new Error('--input takes a JSON object of fields every row shares');
+  const input = await sharedInput(options.input, read);
   const source = await rowSource(options.rows);
   const rows = await loadRows(source, id => client.getInvocation(id));
   if (!rows.length) throw new Error('There are no rows to run');
   if (rows.length > ROWS_WITHOUT_RUN_MAX && !options.runMaxMicros)
     throw new Error(`This list has ${rows.length} rows. Pass --run-max USD to run more than ${ROWS_WITHOUT_RUN_MAX} rows.`);
-  const shape = hash({ map: options.map, input });
-  const path = options.journal ?? `${options.cwd ?? '.'}/o11-batch-${hash({ tool: options.tool, shape,
-    rows: source.kind === 'file' ? resolve(source.path) : source.id }).slice(0, 12)}.jsonl`;
+  const { shape, path: usual } = batchJournal(options, input, source, options.cwd), path = options.journal ?? usual;
   const saved = await readJournal(path);
   if (saved && (saved.header.shape !== shape || saved.header.tool !== options.tool))
     throw new Error(`${path} belongs to a different batch. Use the same tool, --map and --input, or another --journal.`);
@@ -172,7 +194,7 @@ export async function runBatch(client: BatchClient, options: BatchArguments & { 
     return (writing = writing.then(() => appendFile(path, JSON.stringify({ key, ...entry }) + '\n')));
   };
   const prepared = rows.map(row => {
-    const made = rowParams(row, options.map, input as Row);
+    const made = rowParams(row, options.map, input);
     return 'missing' in made ? made : { params: made.params, key: hash([header.runId, options.tool, made.params]) };
   });
   const startedAt = Date.now();
@@ -234,7 +256,7 @@ export async function runBatch(client: BatchClient, options: BatchArguments & { 
       // A route that failed keeps the same list, so --retry-failed does not pay those providers again either.
       await record(row.key, { ...kept, state: running.has(receipt.state) ? 'pending' : receipt.state as RowState, invocationId: receipt.id, billedMicros: receipt.billedMicros,
         ...(receipt.state === 'failed' ? excluding(entry, receipt) : {}) });
-      if (options.runMaxMicros) {
+      if (options.runMaxMicros && next < rows.length) { // the last rows have nothing left to stop
         const ceiling = (await client.runSummary(header.runId).catch(() => undefined))?.ceiling;
         if (ceiling && BigInt(ceiling.remainingMicros) === 0n) stop ??= { reason: 'run_ceiling', remainingMicros: '0' };
       }

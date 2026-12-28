@@ -41,7 +41,7 @@ import { executeTopUp, topUpArguments } from './cli-topup.js';
 import { activeKeyProfile, keyArguments, manageKeys, selectDefaultCredentials, forgetKeyLabel } from './cli-keys.js';
 import { fileReport, reportArguments, ReportSubmissionError, sendWaitingReports } from './cli-report.js';
 import { batchReportHint, errorReportHint, firstReportHint, receiptReportHint } from './cli-report-hint.js';
-import { batchArguments, runBatch } from './cli-batch.js';
+import { batchArguments, runBatch, sharedInput } from './cli-batch.js';
 import { runStatusArguments } from './cli-run-status.js';
 import { firstArguments, runFirst } from './cli-first.js';
 import { providersArguments, providersTable } from './cli-providers.js';
@@ -457,6 +457,13 @@ async function defaultInstructions() {
   const agent = detectAgentHost(process.env, Boolean(process.stdin.isTTY && process.stdout.isTTY));
   return defaultInstructionsCheck(agent.host === 'terminal' || agent.host === 'script' ? undefined : agent.host);
 }
+/** The welcome message is plain text: an agent that picks fields out of JSON loses the rule about sending it. */
+async function printWelcome(welcome: Awaited<ReturnType<typeof import('./setup.js').welcomeReply>>) {
+  if (!('setupReply' in welcome)) process.exitCode = 2;
+  if (jsonOutput || !('setupReply' in welcome)) return print(welcome);
+  printLine(welcome.setupReply);
+  process.stderr.write(`\n${welcome.replyRule}\n`);
+}
 // The wallet API applies publicFacing to every response and error it sends, so the CLI prints them as received.
 // Bun can leave stdout nonblocking after an isTTY check. A single console.log then loses the
 // tail of a large piped response. The stdout stream queues partial writes until the reader catches up.
@@ -564,10 +571,24 @@ try {
   const sandboxIndex = command === 'sandbox' && !jsonOutput && (args.length === 0 || args.length === 1 && args[0] === 'help');
   const help = command !== 'ostack' && (rootHelp || helpFlag || sandboxIndex);
   if (!help) validateArguments();
-  const setupDetails = !help && command === 'setup' ? (await import('./setup.js')).setupArguments(args) : undefined;
+  const finish = !help && command === 'setup' && ownArgs.includes('--finish')
+    ? (await import('./setup-finish.js')).finishArguments(args) : undefined;
+  const setupDetails = !help && command === 'setup' ? (await import('./setup-arguments.js')).setupArguments(
+    finish ? (finish.labels ? ['--setup-labels', finish.labels] : []) : args) : undefined;
+  // Read before the checks, so a malformed message is reported at once.
+  const setupMessage = setupDetails?.message ? (await import('./setup-arguments.js')).parseSetupMessage(
+    setupDetails.message === '-' ? await Bun.stdin.text() : await readFile(setupDetails.message, 'utf8')) : undefined;
   telemetry.running();
+  if (finish) {
+    if (profile || cardId || runId || dryRun || hasIntent || await activeKeyProfile())
+      throw new Error('Use setup --finish only for a fresh sign-in with the default wallet.');
+    await (await import('./setup-finish.js')).finishLogin(finish, recoveryInvocation);
+    runId = crypto.randomUUID();
+  }
   let cliUpdate: import('./cli-update.js').CliUpdateCheck | undefined;
-  if (!help && !['--version', 'version', 'keys', 'generate_session_id', 'session-id', 'update', 'login', 'logout'].includes(command!)) {
+  const offline = Boolean(setupDetails?.offline);
+  if (offline) telemetry.offline();
+  if (!help && !offline && !['--version', 'version', 'keys', 'generate_session_id', 'session-id', 'update', 'login', 'logout'].includes(command!)) {
     profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY || process.env.O11_CLI_DEFAULT_PROFILE ? undefined : await activeKeyProfile());
     const config = await readConfig(profile, { refresh: false }).catch(() => undefined);
     if (config) { telemetry.profile(profileKind(profile, config)); telemetry.wallet(config.baseUrl); }
@@ -576,6 +597,7 @@ try {
     const update = config ? await prepareCliUpdate(config.baseUrl, command === 'setup' || command === 'doctor') : undefined;
     cliUpdate = update?.check;
     if (update?.invocation) {
+      if (finish) throw new Error('Sign-in completed and the CLI updated. Run o11 setup --verify-mcp. No lookup was submitted.');
       const original = process.argv.slice(2), selectedProfile = profile && !profileFlag ? ['--profile', profile] : [];
       const child = Bun.spawn([...update.invocation, ...selectedProfile, ...original], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
         env: { ...process.env, O11_CLI_UPDATE_REEXEC: update.check.latestVersion ?? 'unknown', ...(!profile ? { O11_CLI_DEFAULT_PROFILE: '1' } : {}) } });
@@ -583,10 +605,18 @@ try {
       telemetry.autoUpdate();
       process.exit(code);
     }
-  } else installReport = telemetry.reportInstall();
+  } else if (!offline) installReport = telemetry.reportInstall();
   if (help) {
     printLine(helpTarget === 'sandbox' ? sandboxHelp(command === 'help' ? ownArgs.slice(1) : ownArgs) : commandHelp(program, helpTarget, args));
     if (helpTarget === 'sandbox' && ownArgs.includes('--provider')) { const config = await readConfig(profile); const client = new ToolClient({ ...config, cardId, runId, tokenProvider: profileTokenProvider(profile, config) }); print(await client.sandbox({ action: 'help', provider: (await import('./contracts/sandboxes.js')).sandboxProviderSchema.parse(ownArgs[ownArgs.indexOf('--provider') + 1]) })); }
+  } else if (offline && setupMessage) {
+    profile ??= process.env.O11_TOOLS_PROFILE ?? (process.env.O11_TOOLS_URL || process.env.O11_API_KEY ? undefined : await activeKeyProfile());
+    const config = await readConfig(profile, { refresh: false }), { recentCheck, welcomeReply } = await import('./setup.js');
+    telemetry.profile(profileKind(profile, config)); telemetry.wallet(config.baseUrl);
+    const passed = await recentCheck(new URL(config.baseUrl).origin, profile, false);
+    if (!passed) throw new Error('This message describes a finished setup check, and there is none from the last hour. Run o11 setup --verify-mcp, then this command again.');
+    telemetry.setupChecked(passed.status);
+    await printWelcome(await welcomeReply(passed, setupMessage));
   } else if (command === '--version' || command === 'version') {
     print({ product: 'wallet', package: '@o11/sdk', version });
   } else if (command === 'keys') {
@@ -679,7 +709,7 @@ try {
         } catch { /* Invalid telemetry destinations never fail a verified login. */ }
         telemetry.loginCompleted(reused);
       }
-      print(connected);
+      print('reused' in connected && emailCode ? { ...connected, ...(await import('./email-code-login.js')).setupAfterSignIn(connected.server, connected.profile) } : connected);
       // Reports saved while signed out go out now, after the login result is printed; they never fail the login.
       if (!('code_sent' in connected) && !('mcp_sign_in' in connected))
         try { for (const note of await sendWaitingReports({ profile: connected.profile ?? profile, version, invocation: recoveryInvocation })) console.error(note); } catch { /* The reports keep waiting. */ }
@@ -717,23 +747,48 @@ try {
     // Agents copy nextCommand verbatim; the plain command name works wherever o11 is this CLI.
     const executionContext = { profile, cardId, runId: client.runId, runIdSupplied: Boolean(runId), invocation: namedInvocation ?? recoveryInvocation };
     let result: unknown;
-    let sandboxPrinted = false;
-    let setupReply: string | undefined;
+    let alreadyPrinted = false;
     switch (command) {
       case "sandbox": {
         const spawnLoginHelper = (helperArgs: string[]) => Bun.spawn([...recoveryInvocation, ...(profile ? ['--profile', profile] : []), 'login', ...helperArgs],
           { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', detached: true, env: { ...process.env, O11_CLI_UPDATE_REEXEC: process.env.O11_CLI_UPDATE_REEXEC ?? 'helper' } }).unref();
-        ({ result, printed: sandboxPrinted } = await runSandboxCommand({ client, config, cardId, tokenProvider, args, jsonOutput, profile, spawnLoginHelper }));
+        ({ result, printed: alreadyPrinted } = await runSandboxCommand({ client, config, cardId, tokenProvider, args, jsonOutput, profile, spawnLoginHelper }));
         break;
       }
       case 'setup': {
-        const { setupStatus } = await import('./setup.js');
-        const checks = await setupStatus(client, args.includes('--verify-mcp') ? async selectedCardId => {
+        const { recentCheck, rememberCheck, setupKits, setupStatus, unsentMessage, welcomeReply } = await import('./setup.js');
+        if (finish && (profile || client.origin !== finish.origin)) throw new Error('The selected wallet changed. Check the active profile.');
+        const verifyMcp = Boolean(finish) || args.includes('--verify-mcp');
+        // The check already passed, so the message is only written here. A slow wallet can't hold it up.
+        const passed = setupMessage ? await recentCheck(client.origin, profile, verifyMcp) : undefined;
+        if (setupMessage && passed) {
+          telemetry.setupChecked(passed.status);
+          await printWelcome(await welcomeReply(passed, setupMessage));
+          alreadyPrinted = true;
+          break;
+        }
+        const [checks, kits] = await Promise.all([setupStatus(client, verifyMcp ? async selectedCardId => {
           const { verifyMcpBridge } = await import('./mcp.js');
           return verifyMcpBridge(profile, selectedCardId);
-        } : undefined, setupDetails);
+        } : undefined, setupDetails?.observation), setupKits(profile)]);
         telemetry.setupChecked(checks.status);
-        result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, ...(profile ? { profile } : {}), defaultInstructions: await defaultInstructions() };
+        if (finish) {
+          const completed = await (await import('./setup-finish.js')).finishSetup(finish, checks, recoveryInvocation);
+          telemetry.setupFinished(completed.ready && completed.registered ? 'verified' : 'not_ready');
+          // An agent that has to register MCP itself gets a fresh check with its welcome message.
+          if (completed.registered) await rememberCheck(client.origin, profile, checks, kits, true);
+          const { nextStep, ...rest } = completed;
+          result = { ...rest, cliUpdate, ...(completed.ready ? { kits, nextStep } : {}) };
+          if (!completed.ready) process.exitCode = 2;
+          break;
+        }
+        const check = await rememberCheck(client.origin, profile, checks, kits);
+        if (check && setupMessage) {
+          await printWelcome(await welcomeReply(check, setupMessage));
+          alreadyPrinted = true;
+          break;
+        }
+        result = { ...checks, cliUpdate, server: new URL(config.baseUrl).origin, ...(profile ? { profile } : {}), defaultInstructions: await defaultInstructions(), ...(checks.ready ? { kits } : {}), ...(checks.ready ? await unsentMessage(check ?? { origin: client.origin, ...(profile ? { profile } : {}) }) : {}) };
         if (!checks.ready) process.exitCode = 2;
         break;
       }
@@ -841,11 +896,17 @@ try {
         result = 'results' in executed.result && executed.result.results
           ? { results: executed.result.results.map(withReport) } : withReport(executed.result);
         process.exitCode = executed.exitCode;
-        if (!executed.exitCode && 'setupReply' in executed) setupReply = executed.setupReply;
         break;
       }
       case 'batch': {
-        const executed = await runBatch(client, { ...batchArguments(args), ...(runId ? { runId } : {}), cwd: process.cwd(), walletOrigin });
+        const batch = batchArguments(args), { setupSample } = batch;
+        if (setupSample) {
+          const looked = await (await import('./setup-lookup.js')).giftBatch(client, { ...batch, setupSample }, await sharedInput(batch.input), profile);
+          result = looked.result;
+          process.exitCode = looked.exitCode;
+          break;
+        }
+        const executed = await runBatch(client, { ...batch, ...(runId ? { runId } : {}), cwd: process.cwd(), walletOrigin });
         result = { ...executed.result, ...batchReportHint(profileCli(), executed.result) };
         process.exitCode = executed.exitCode;
         break;
@@ -862,7 +923,7 @@ try {
           throw error;
         });
         // A terminal gets a table; a pipe, an agent or --json gets the JSON.
-        if (process.stdout.isTTY && !jsonOutput) { console.log(providersTable(listed)); sandboxPrinted = true; }
+        if (process.stdout.isTTY && !jsonOutput) { console.log(providersTable(listed)); alreadyPrinted = true; }
         result = listed;
         // A capability that does not exist is an error for scripts too, though the answer lists ones that match.
         if (!listed.providers && /^No capability is named /.test(listed.note ?? "")) process.exitCode = 2;
@@ -927,8 +988,7 @@ try {
       }
       default: throw new Error(unknownCommand(program, command ?? ''));
     }
-    if (!sandboxPrinted) print(result, args.includes('--detailed'));
-    if (setupReply && !jsonOutput) process.stderr.write(setupReply + '\n');
+    if (!alreadyPrinted) print(result, args.includes('--detailed'));
   }
 } catch (error) {
   const stopped = dryRunStop(error);
@@ -1001,6 +1061,7 @@ try {
   } else printError(error instanceof ToolClientError
     ? safeHttpError(error)
     : networkErrorMessage(error) ?? (error instanceof Error ? error.message : 'Request failed'));
+  if (!stopped && args.includes('--signup-gift')) console.error((await import('./setup-arguments.js')).noLookupStep);
   process.exitCode = stopped ? 0 : 1;
 }
 await installReport;

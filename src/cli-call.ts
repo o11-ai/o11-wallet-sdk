@@ -214,9 +214,13 @@ export async function executeQuote(client: Pick<ToolClient, 'inspect' | 'quote'>
       return client.quote(request.tool, parsed.data, options);
     }
   }
-  const withParams = parseRequest({ ...request, params: supplied });
-  const contract = supplied === undefined ? {} : (await client.inspect(request.tool)).input;
-  return client.quote(request.tool, quoteInput(contract, withParams), options);
+  return quoteCall(client, parseRequest({ ...request, params: supplied }), options);
+}
+
+/** Prices a call exactly as `o11 call` would send it. */
+export async function quoteCall(client: Pick<ToolClient, 'inspect' | 'quote'>, call: CallRequest, options: Parameters<ToolClient['quote']>[2] = {}) {
+  const contract = call.params === undefined ? {} : (await client.inspect(call.tool)).input;
+  return client.quote(call.tool, quoteInput(contract, call), options);
 }
 
 /**

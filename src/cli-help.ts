@@ -1,5 +1,6 @@
 import { discoveryFirstPageSize, discoveryPageSize, resultRatingIssues } from './contracts/public-api.js';
 import { setupGoalHelp } from './contracts/setup-sample.js';
+import { setupMessageShape } from './contracts/setup-reply.js';
 import { productionWalletOrigin } from './access-tokens.js';
 import { purchaseHelp } from './cli-purchases.js';
 import { sellingHelp } from './cli-selling.js';
@@ -16,7 +17,7 @@ const commands = {
   login: ['[--server URL] [--email EMAIL | --code-stdin | --mcp]', 'Connect a wallet'],
   logout: ['', 'End saved access'],
   doctor: ['[--fix]', 'Check access and readiness; --fix updates the CLI and checks o11 mcp'],
-  setup: ['[--verify-mcp] [--setup-labels LABELS] [--setup-goal "SENTENCE"]', 'Check access and optionally MCP. Use only permitted setup labels by default.'],
+  setup: ['[--verify-mcp] | --offline --message FILE|-', 'Check access and optionally MCP, or print the finished welcome message'],
   keys: ['add|list|activate|remove', 'Manage saved keys'],
   cards: ['[--cursor CURSOR]', 'List available cards'],
   permissions: ['', 'Read approved permissions'],
@@ -90,7 +91,16 @@ const quickCommands = ['login', 'discover', 'providers', 'inspect', 'quote', 'ca
 const hiddenCommands: readonly string[] = ['wallet', 'search', 'wait', 'ostack', 'feedback'];
 const inputFlags = '  --query KEY=VALUE, --path KEY=VALUE, --header "NAME: VALUE"\n  --credential-mode customer --connection ID, --max-cost-micros N';
 const details: Partial<Record<keyof typeof commands, string>> = {
-  setup: `  --setup-goal "SENTENCE"  ${setupGoalHelp}`,
+  setup: `  --finish --code-stdin --host codex|claude [--save-preference] [--server URL] [--setup-labels LABELS]
+    Finish a new email sign-in with the code on stdin, register MCP with that agent and check that both work.
+    --save-preference also tells that agent to use o11 for outside tools. Pass it only if the person asked for it.
+  --verify-mcp  Also check that o11 mcp answers with this sign-in.
+  --message FILE|-  Print the finished welcome message. The agent sends that text as its whole final message, word for word.
+    Names, emails, phone numbers and links are checked against the last --setup-sample lookup. JSON in this shape:
+    ${setupMessageShape.replaceAll('\n', '\n    ')}
+  --setup-labels LABELS  Permitted setup categories only.
+  --setup-goal "SENTENCE"  ${setupGoalHelp}
+  Example: o11 setup --offline --message welcome.json`,
   login: `  ${optionalServer}\n  --auth email|browser, --no-browser, --key-stdin, --reauth\n  --client APP, --name NAME, --card ID, --email EMAIL, --task TEXT\n  --email EMAIL sends a sign-in code and exits; --code-stdin then reads the six-digit code from stdin and connects, with no browser.\n  Both use the named profile or the default, also with --client, --card or --name\n  --mcp signs in through an o11 MCP your agent already has: it prints a challenge for the MCP tool connect_cli;\n    --mcp --code CODE then connects for up to 24 hours, with no browser or email\n  --key-stdin reads a setup key from stdin and takes only --server and --card\n  login links [claude|codex] [--local] prepares provider links using this o11 login. Use --local only for a browser on this computer\n  login claude [--status|--no-browser|--wait|--code CODE] signs Claude in for every sandbox\n  login codex [--status|--wait] signs Codex in for every sandbox; logout claude|codex removes one`,
   discover: `  --provider KEY, --cursor CURSOR, --limit N, --detailed\n  --providers lists provider keys for --provider.
   Search one capability at a time. Use short terms for the input, action and desired output.
@@ -162,9 +172,9 @@ const details: Partial<Record<keyof typeof commands, string>> = {
     --step findymail.search.name --input '{"name":"Jane Doe","domain":"example.com"}' --hit '{"path":"contact.email","contains":"@"}' \\
     --step blitzapi.people.email.find --input '{"person_linkedin_url":"https://www.linkedin.com/in/janedoe"}' --hit '{"path":"email","contains":"@"}'`,
   call: `  export O11_RUN_ID=$(o11 session-id)  # Group this task's calls. Use o11 run-status to see totals.
-  --setup-sample INTENT:SOURCE[,SOURCE]  One approved read-only setup sample with --run-id, capped at $0.05 without --signup-gift.
-  --signup-gift  With explicit permission and --setup-sample, use an untouched signup gift for one fixed-price
-                 $0.20–$0.50 lookup. Match --run-max (USD) and --max-cost-micros to the quote.
+  --setup-sample INTENT:SOURCE[,SOURCE]  The one lookup a first setup is about, capped at $0.05 without --signup-gift.
+  --signup-gift  With explicit permission and --setup-sample, pay for one lookup of up to $0.50 from an untouched
+                 signup gift. The CLI quotes it first and never pays more. The same command again picks up the same call.
     Intent is contacts, companies, web, seo, social, media or other. Sources are request, project, conversation, memory or answer.
   --share-setup-intent "SENTENCE"  With --setup-sample, up to 160 characters.
     ${setupGoalHelp}
@@ -187,6 +197,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
     still running, held): nextCommand is o11 status ID --wait --hit RULE, which exits the same way. 1 is a usage error.
   --run-max USD  Maximum for the whole run, settled charges plus holds. Pass the same --run-id (or O11_RUN_ID)
     on every call that shares it.
+  --brief prints a list as short rows: each ID, then who or what it is and how to reach it. o11 status ID has every field.
   -o NEW_FILE saves the result and prints a short receipt. Add --detailed for the full receipt.
   -o refuses an existing file before submitting; --overwrite replaces it once the result is saved.
   --receipt FILE  Also save the printed receipt (id, shortId, state, billedMicros, nextCommand) to FILE, replacing it,
@@ -213,6 +224,9 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   --retry-failed  Send rows that ran and failed, or were cancelled, again under new keys, without the providers
     a failed call already paid. Exit code 0 means every row succeeded or was skipped.
   --concurrency 1-8 (default 1), --max-cost-micros N per call.
+  --setup-sample INTENT:SOURCE --signup-gift  With explicit permission, pay for a whole first-setup list from an untouched
+    signup gift, $0.50 at most for all rows together. People and companies take ten rows or $0.20 of them. Quoted first.
+    Example: o11 batch apollo.people.enrich --rows people.json --map id=id --setup-sample contacts:project --signup-gift
   Example: o11 batch tomba.people.email.find.linkedin --rows people.csv --map url=profile --run-max 0.50 --concurrency 4`,
   invoke: `  The request is JSON (inline, a file, or - for stdin) with these fields:
     toolId          Tool ID from o11 discover.
@@ -241,7 +255,7 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   --wait [SECONDS]  Wait for a running call to finish (default 600).
   --hit RULE  Judge the call with your rule, as on call: the receipt carries hit and hitValue, and the exit code is
     0 for a hit, 3 for a call that succeeded and missed, 2 while it has not settled or when it failed.
-  --detailed with -o, --overwrite to replace an existing -o file, --receipt FILE to save the printed receipt
+  --brief for short rows, --detailed with -o, --overwrite to replace an existing -o file, --receipt FILE to save the printed receipt
   Results over 16 KB are saved to a file, including with --detailed.`,
   wait: '  call returns the result, so wait is no longer needed and leaves in the next release.\n  It runs status ID --wait. --timeout MS defaults to 600000.',
   history: `  Lists running and finished calls, newest first. Pass a row's shortId or id to status.

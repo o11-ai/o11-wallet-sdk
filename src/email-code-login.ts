@@ -6,11 +6,12 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { ToolClient } from './client.js';
-import { credentialDirectory, saveConfig, type ToolConfig } from './config.js';
+import { credentialDirectory, customWallet, saveConfig, type ToolConfig } from './config.js';
 import { tokenRequest, walletServer } from './access-tokens.js';
 import { withLoginLock } from './login-lock.js';
 import { startEmailLogin, verifyEmailApproval, EmailLoginError, type EmailDevice } from './email-login.js';
 import { LoginFailedError } from './login-errors.js';
+import { detectAgentHost } from './agent-host.js';
 import { telemetryHeaders } from './cli-telemetry-context.js';
 import { cliVersionHeader } from './contracts/cli-version.js';
 import { version as sdkVersion } from '../package.json';
@@ -26,7 +27,7 @@ const requestFlags = ['--client', '--card', '--name', '--task'] as const;
 const pendingSchema = z.object({ origin: z.url(), resource: z.url(), deviceCode: z.string().min(40), requestId: z.string(),
   email: z.email(), expiresAt: z.number().int(), codeExpiresAt: z.number().int(), codeSeconds: z.number().int().positive(),
   interval: z.number().int().min(5).max(60),
-  phase: z.enum(['new', 'uncertain', 'approved']).optional(), pollClock: z.object({ wall: z.number().int(), uptime: z.number().nonnegative() }).optional(),
+  unpolled: z.literal(true).optional(), phase: z.enum(['new', 'uncertain', 'approved']).optional(), pollClock: z.object({ wall: z.number().int(), uptime: z.number().nonnegative() }).optional(),
   flags: z.partialRecord(z.enum(requestFlags), z.string()) });
 type Pending = z.infer<typeof pendingSchema>;
 const deviceSchema = z.object({ device_code: z.string().min(40), user_code: z.string(), verification_uri_complete: z.url(),
@@ -61,7 +62,23 @@ const restart = (pending: Pick<Pending, 'origin' | 'email' | 'flags'>, home: str
   `${cli(home)} login --server ${pending.origin} --email ${quote(pending.email)}${flagText(pending.flags)}`;
 const browserStep = (origin: string, flags: Pending['flags'], home: string | undefined) =>
   `${cli(home)} login --server ${origin} --auth browser --no-browser${flagText(flags)}`;
-const nextStep = (origin: string, home: string | undefined) => `${cli(home)} login --server ${origin} --code-stdin`;
+/** Codex and Claude Code finish sign-in, MCP and the checks in one command, on the default wallet with its usual access. */
+const setupHost = (home: string | undefined, flags: Pending['flags']) => {
+  if (home || Object.keys(flags).length || customWallet()) return;
+  const { host } = detectAgentHost(process.env, false);
+  return host === 'codex' ? 'codex' : host === 'claude-code' ? 'claude' : undefined;
+};
+/** Agents copy this line as it stands, so it has to carry the flag that saves what the person asked to save. */
+const finishSetupStep = (origin: string, host: string) => `o11 setup --finish --server ${origin} --code-stdin --host ${host} [--save-preference if they asked you to save or default to o11]`;
+/** A first setup isn't over at sign-in: without this step an agent stops there, before MCP, the lookup and the welcome message. */
+export function setupAfterSignIn(origin: string, home: string | undefined, flags: Pending['flags'] = {}) {
+  const host = process.env.O11_SETUP_STARTED_AT || process.env.O11_SETUP_CODE ? setupHost(home, flags) : undefined;
+  return host ? { next: finishSetupStep(origin, host).replace(' --code-stdin', '') } : {};
+}
+const nextStep = ({ origin, flags }: Pick<Pending, 'origin' | 'flags'>, home: string | undefined) => {
+  const host = setupHost(home, flags);
+  return host ? finishSetupStep(origin, host) : `${cli(home)} login --server ${origin} --code-stdin`;
+};
 const minutes = (seconds: number) => { const value = Math.max(1, Math.round(seconds / 60)); return `${value} minute${value === 1 ? '' : 's'}`; };
 
 /** Step 1: send the code. Runs inside the caller's login lock on `home`, after its saved-access check. */
@@ -78,11 +95,13 @@ export async function startEmailCode(input: { origin: string; resource: string; 
     + `Run ${browserStep(origin, flags, home)}: it prints a link to open and waits for approval.`);
   const now = Date.now();
   const pending: Pending = { origin, resource, deviceCode: request.device_code, requestId: request.requestId, email,
-    phase: "new", pollClock: issued, expiresAt: issued.wall + request.expires_in * 1000,
+    phase: "new", unpolled: true, pollClock: issued, expiresAt: issued.wall + request.expires_in * 1000,
     codeExpiresAt: Math.min(now + started.expires_in * 1000, issued.wall + request.expires_in * 1000),
     codeSeconds: Math.round(started.expires_in), interval: request.interval, flags };
   await persistPending(home, pending);
-  return { code_sent: true as const, email_hint: started.email_hint, expires_in: Math.round(started.expires_in), next: nextStep(origin, home) };
+  // An agent this CLI can't recognize still learns about the command that does the rest.
+  const finish = !home && !Object.keys(flags).length && !customWallet() && !setupHost(home, flags) ? { next_in_codex_or_claude_code: finishSetupStep(origin, 'codex|claude') } : {};
+  return { code_sent: true as const, email_hint: started.email_hint, expires_in: Math.round(started.expires_in), next: nextStep(pending, home), ...finish };
 }
 
 const clock = () => ({ wall: Date.now(), uptime: uptime() });
@@ -124,6 +143,12 @@ async function readCode(timeoutMs: number, expiredMessage: string) {
   } finally { reader.close(); process.stdin.destroy(); }
 }
 
+/** Whether a code was sent that can still sign the default wallet in. */
+export async function codeIsWaiting(origin: string) {
+  const pending = await readPending(undefined).catch(() => undefined);
+  return pending?.origin === origin && pending.codeExpiresAt > Date.now();
+}
+
 const codeUsage = 'Use login [--server URL] --code-stdin, with the six-digit email code on stdin.';
 /** Step 2: verify the code from stdin; the wallet approves the request itself and no browser opens. */
 export async function finishEmailCode(args: string[], home: string | undefined, verified?: VerifiedLogin) {
@@ -140,7 +165,7 @@ export async function finishEmailCode(args: string[], home: string | undefined, 
   if (server && walletServer(server) !== first.origin)
     throw new LoginFailedError('expired', `The waiting email sign-in is for ${first.origin}. Run ${restart({ ...first, origin: walletServer(server) }, home)} to start one for ${walletServer(server)}.`);
   const expiredText = (pending: Pending) => `This sign-in code expired: codes last ${minutes(pending.codeSeconds)}. `
-    + `Run ${restart(pending, home)} for a new code, then ${nextStep(pending.origin, home)}.`;
+    + `Run ${restart(pending, home)} for a new code, then ${nextStep(pending, home)}.`;
   const remaining = first.codeExpiresAt - Date.now();
   const code = remaining > 0 ? await readCode(remaining, expiredText(first)) : undefined;
   if (code !== undefined && !/^[0-9]{6}$/.test(code)) throw new Error(`Send only the six-digit code from the email on stdin. ${codeUsage}`);
@@ -163,19 +188,23 @@ export async function finishEmailCode(args: string[], home: string | undefined, 
       catch { throw new LoginFailedError('check_failed', `Access saved. The connection check failed; run ${cli(home)} doctor to retry without signing in again.`); }
       verified?.(config, home);
       return { connected: true as const, server: pending.origin, ...(home ? { profile: home, usage: `${cli(home)} <command>` } : {}),
-        ...(tokens.task ? { task: tokens.task } : {}) };
+        ...(tokens.task ? { task: tokens.task } : {}),
+        ...setupAfterSignIn(pending.origin, home, pending.flags) };
     };
     const startOver = async (why: string, details?: LoginFailedError['details']) => { await forget();
       return new LoginFailedError('expired', `${why} Run ${restart(pending, home)} to start again.`, details); };
     const answered = (result: Awaited<ReturnType<typeof poll>>) => ({ oauthError: result.error, ...("status" in result ? { status: result.status } : {}) });
-    // RFC 8628 section 3.5. The interval starts at device issuance, then restarts after each poll.
+    // An explicit approval is a return channel (RFC 8628 §3.5). Exchange it immediately only if
+    // we know no token request has been made. Polling and recovery still honor the device interval.
+    let approvalConfirmed = false;
     // Keep a five-second increase on slow_down, and back off further after ambiguous network failures.
     const exchange = async () => {
-      const wait = emailPollWaitMs(pending.interval, pending.pollClock);
+      const wait = approvalConfirmed && pending.unpolled ? 0 : emailPollWaitMs(pending.interval, pending.pollClock);
       if (Date.now() + wait >= pending.expiresAt) throw await startOver('This sign-in expired.');
       if (wait) await delay(wait, undefined, { signal });
       const interval = pending.interval;
       // If killed during this request, a later process must back off too.
+      delete pending.unpolled;
       pending.interval = Math.min(60, interval + 5);
       pending.pollClock = clock();
       await persistPending(home, pending);
@@ -210,7 +239,7 @@ export async function finishEmailCode(args: string[], home: string | undefined, 
         if (error instanceof EmailLoginError && error.code === 'invalid_otp') {
           pending.phase = 'new';
           await persistPending(home, pending);
-          throw new EmailLoginError(error.status, error.code, `That code did not match. Run ${nextStep(pending.origin, home)} again with the code from the latest email.`);
+          throw new EmailLoginError(error.status, error.code, `That code did not match. Run ${nextStep(pending, home)} again with the code from the latest email.`);
         }
         if (error instanceof EmailLoginError && error.code === 'expired_token') { await forget(); throw new LoginFailedError('expired', expiredText(pending)); }
         if (error instanceof EmailLoginError && error.status < 500 && error.status !== 429) throw await startOver(`Email sign-in could not finish (${error.code}).`, { status: error.status, oauthError: error.code });
@@ -220,6 +249,7 @@ export async function finishEmailCode(args: string[], home: string | undefined, 
         await forget();
         throw new LoginFailedError('browser_required', `This wallet cannot finish email sign-in without a browser yet. Run ${browserStep(pending.origin, pending.flags, home)}: it prints a link to open and waits for approval.`);
       }
+      approvalConfirmed = true;
       pending.phase = 'approved';
       await persistPending(home, pending);
     }

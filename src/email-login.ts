@@ -10,9 +10,9 @@ export type EmailHandoff = z.infer<typeof handoffSchema>;
 export type EmailDevice = { origin: string; deviceCode: string; resource: string; requestId: string; signal: AbortSignal };
 
 export class EmailLoginError extends Error {
-  constructor(readonly status: number, readonly code: string, message?: string) {
+  constructor(readonly status: number, readonly code: string, message?: string, readonly retryAfterSeconds?: number) {
     super(message ?? (code === 'invalid_otp' ? 'That code did not match. Try the code in your email again.'
-      : status === 429 ? 'Email sign-in is rate limited. Wait before trying again, or use login --auth browser.'
+      : status === 429 ? `Email sign-in is rate limited. Run the same command again in ${retryAfterSeconds ?? 60} seconds.`
       : `Email sign-in failed (HTTP ${status}). Run login --auth browser to continue in your browser.`));
   }
 }
@@ -23,12 +23,19 @@ async function post(device: EmailDevice, path: string, input: Record<string, str
     body: JSON.stringify({ client_id: 'o11-wallet-cli', device_code: device.deviceCode, resource: device.resource, ...input }) });
   if (!response.ok) {
     const body = z.object({ error: z.string() }).safeParse(await response.json().catch(() => null));
-    throw new EmailLoginError(response.status, body.success ? body.data.error : 'unavailable');
+    const wait = Number(response.headers.get('retry-after') ?? undefined);
+    throw new EmailLoginError(response.status, body.success ? body.data.error : 'unavailable', undefined, wait > 0 ? wait : undefined);
   }
   return response.json();
 }
 export async function startEmailLogin(device: EmailDevice, email: string) {
-  return startSchema.parse(await post(device, '/oauth/device/email/start', { email: z.email().parse(email) }));
+  const send = async () => startSchema.parse(await post(device, '/oauth/device/email/start', { email: z.email().parse(email) }));
+  try { return await send(); } catch (error) {
+    // People behind one address share this limit, and the wallet says when it clears. A refused request sent no email.
+    if (!(error instanceof EmailLoginError) || error.status !== 429 || !error.retryAfterSeconds || error.retryAfterSeconds > 60) throw error;
+    await Bun.sleep(error.retryAfterSeconds * 1000);
+    return send();
+  }
 }
 export async function verifyEmailLogin(device: EmailDevice, email: string, otp: string) {
   if (!/^[0-9]{6}$/.test(otp)) throw new Error('Enter the six-digit code from your email.');

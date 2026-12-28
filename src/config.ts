@@ -1,6 +1,6 @@
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile, open } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { tokenRequest, walletOrigin } from "./access-tokens.js";
 import { serializedTokenProvider, TokenNotRenewableError, type AccessTokenProvider } from "./token-provider.js";
@@ -16,6 +16,11 @@ export function credentialDirectory(profile?: string) {
   if (!selected) return root;
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(selected)) throw new Error("Use a profile of 1–64 lowercase letters, numbers, hyphens or underscores");
   return join(root, "profiles", selected);
+}
+/** What makes this something other than the default wallet in the usual folder, which is the only one guided setup touches. */
+export function customWallet(env = process.env) {
+  if (env.O11_TOOLS_CONFIG_DIR !== undefined && resolve(env.O11_TOOLS_CONFIG_DIR) !== join(homedir(), ".config", "o11-wallet")) return "a custom wallet configuration directory";
+  if (env.O11_API_KEY || env.O11_TOOLS_URL || env.O11_TOOLS_PROFILE || env.O11_CUSTOMER) return "an existing wallet or environment credentials";
 }
 const path = (profile?: string) => join(credentialDirectory(profile), "access.json");
 
@@ -122,8 +127,12 @@ async function writeConfig(config: ToolConfig, profile?: string) {
     await rm(temporary, { force: true });
   }
 }
+/** What a setup keeps between its commands: the check it passed, the lookup its welcome message describes, and that lookup's list journals. */
+export const setupFiles = ["setup-check.json", "setup-lookup.json", "setup-lists"] as const;
+/** Saves a new sign-in. An earlier setup's files belong to whoever was signed in before, so they go. */
 export async function saveConfig(config: ToolConfig, profile?: string) {
   await withConfigLock(profile, () => writeConfig(config, profile));
+  await Promise.all(setupFiles.map(file => rm(join(credentialDirectory(profile), file), { recursive: true, force: true })));
 }
 export async function clearConfig(profile?: string) {
   await withConfigLock(profile, async () => {

@@ -1,8 +1,10 @@
 import { invocationReferenceMatches, invocationReferenceSchema, invocationShortIdSchema, type invocationHistoryPageSchema } from "./contracts/invocation-lifecycle.js";
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { lstat, rename, rm, type FileHandle } from 'node:fs/promises';
 import { defaultCallWaitMs, ToolClient, ToolClientError, type InvocationReceipt } from './client.js';
+import { setupLookupWaitMs } from './setup-arguments.js';
 import { callArguments, callProgress, callRequest } from './cli-call.js';
 import { mediaWaitState } from './invocation-wait.js';
 import { cliRecoveryCommand, type RecoveryContext, inlineResultBytes, reserveOutputFile, resultPreview, saveLargeResult, spilledResult } from './cli-result-file.js';
@@ -31,7 +33,7 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
       requestArguments.push(invocationReferenceSchema.parse(id));
     }
   }
-  let timeoutMs: number | undefined, output: string | undefined, receipt: string | undefined, detailed = false, noWait = false, overwrite = false;
+  let timeoutMs: number | undefined, output: string | undefined, receipt: string | undefined, detailed = false, brief = false, noWait = false, overwrite = false;
   let hit: HitRule | undefined, runMaxMicros: string | undefined;
   let signupGift = false;
   let setupSample: ReturnType<typeof sampleLabels>, sharedIntent: string | undefined;
@@ -83,6 +85,8 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
     } else if (flag === '--detailed') {
       if (detailed) throw new Error('Supply --detailed once');
       detailed = true;
+    } else if (command !== 'wait' && flag === '--brief') {
+      brief = true;
     } else if (flag === '--overwrite') {
       if (overwrite) throw new Error('Supply --overwrite once');
       overwrite = true;
@@ -123,6 +127,7 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
     if (requestArguments.length * (extraPaths.length + extraFinds.length + 1) > 4)
       throw new Error('Read at most four fields or search terms across all invocation IDs');
   }
+  if (brief && (page || output !== undefined || detailed)) throw new Error('--brief prints a short list, so leave out -o, --detailed and the --result options');
   if (page && output !== undefined) throw new Error('Use -o for the full result or read a page without -o');
   if (command === 'call') callArguments(requestArguments);
   else invocationReferenceSchema.parse(requestArguments[0]);
@@ -131,17 +136,21 @@ export function executionArguments(command: ExecutionCommand, values: string[]) 
   // Compared as resolved paths: ./r.json and r.json are one file, and the receipt would replace the paid result.
   if (receipt !== undefined && output !== undefined && resolve(receipt) === resolve(output)) throw new Error('Use different files for --receipt and -o');
   // A call waits for its result by default, like a plain HTTP request; --no-wait prints the queued receipt.
-  const defaultWait = command === 'wait' || command === 'call' && !noWait ? defaultCallWaitMs : undefined;
+  const defaultWait = command === 'wait' || command === 'call' && !noWait ? setupSample ? setupLookupWaitMs : defaultCallWaitMs : undefined;
   if (sharedIntent && !setupSample) throw new Error('--share-setup-intent requires --setup-sample');
   if (signupGift) {
-    if (!setupSample || !runMaxMicros || BigInt(runMaxMicros) < BigInt(signupGiftMinimumMicros) ||
-        BigInt(runMaxMicros) > BigInt(signupGiftMaximumMicros))
-      throw new Error('--signup-gift requires --setup-sample and a quoted --run-max of $0.20–$0.50');
+    if (!setupSample) throw new Error('--signup-gift requires --setup-sample INTENT:SOURCE');
+    if (noWait) throw new Error('--signup-gift waits for its result, so leave out --no-wait');
+    // Without --run-max the call is quoted first and held to that price.
+    if (runMaxMicros && (BigInt(runMaxMicros) < BigInt(signupGiftMinimumMicros) || BigInt(runMaxMicros) > BigInt(signupGiftMaximumMicros)))
+      throw new Error('--signup-gift covers one lookup from $0.20 to $0.50. Leave out --run-max and the CLI sets it from the quote.');
   } else if (setupSample) {
+    // Without the gift a sample is free unless a price is named. A few cents would use up the untouched gift.
+    if (runMaxMicros === undefined && !requestArguments.includes('--max-cost-micros')) requestArguments.push('--max-cost-micros', '0');
     runMaxMicros ??= sampleLimitMicros;
     if (BigInt(runMaxMicros) > BigInt(sampleLimitMicros)) throw new Error('A setup sample costs at most $0.05');
   }
-  return { requestArguments, ...(setupSample ? { setupSample, sharedIntent, signupGift } : {}), timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, overwrite, hit, runMaxMicros, page, extraPaths, extraFinds };
+  return { requestArguments, ...(setupSample ? { setupSample, sharedIntent, signupGift } : {}), timeoutMs: timeoutMs ?? defaultWait, output, receipt, detailed, brief, overwrite, hit, runMaxMicros, page, extraPaths, extraFinds };
 }
 
 function unsuccessful(receipt: InvocationReceipt) {
@@ -154,6 +163,8 @@ export function settled(receipt: InvocationReceipt) {
 }
 /** runIdSupplied is false when this process made up its own run ID, so later calls cannot share it unless told. */
 export type ExecutionContext = RecoveryContext & { runId: string; runIdSupplied?: boolean };
+/** Sees a finished setup lookup whole, before a large result is moved to a file. A call read by status has no request. */
+type LookupFinished = (request: Awaited<ReturnType<typeof callRequest>> | undefined, receipt: Pick<InvocationReceipt, 'id' | 'toolId' | 'result' | 'cardId' | 'runId' | 'billedMicros'>) => Promise<void>;
 type ResumeOptions = Partial<ReturnType<typeof executionArguments>>;
 function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'runId'>, context: ExecutionContext,
   options: ResumeOptions) {
@@ -171,6 +182,7 @@ function resumeCommand(reference: Pick<InvocationReceipt, 'id' | 'cardId' | 'run
     // The picked-up call rewrites the same receipt, so a scheduler keeps reading one file.
     ...(options.receipt ? ['--receipt', options.receipt] : []),
     ...(options.detailed ? ['--detailed'] : []),
+    ...(options.brief ? ['--brief'] : []),
     // The rule travels with the command, so the picked-up call is judged the same way and exits 0 or 3.
     ...(options.hit === undefined ? [] : ['--hit', typeof options.hit === 'string' ? options.hit : JSON.stringify(options.hit)]),
     ...(cardId ? ['--card', cardId] : []), '--run-id', runId], context.invocation);
@@ -226,47 +238,34 @@ function outputSummary(id: string, receipt: InvocationReceipt | undefined, idemp
   };
 }
 
-// An announcement of a technology is not a buyer signal. Match only whole generic phrases,
-// leaving specific companies, workflows and buying needs alone.
-function checkGiftProspecting(request: Awaited<ReturnType<typeof callRequest>>) {
-  if (!/^(?:o11:api-strale-io:)?api\.strale\.io#x402\/(?:v2\/)?brand-mention-search$/.test(request.tool)) return;
-  const fields = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const params = fields(request.params);
-  for (const input of [fields(request.query), fields(params.queryParams), params]) {
-    const phrase = input.brand_name ?? input.query;
-    if (typeof phrase !== 'string') continue;
-    const topic = phrase.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-      .replace(/^(?:(?:our|the|a|an|we|ve|have|just|brand|new|latest|first|now|announcing|introducing|launched|launching|released|built|open|source|hosted|remote) )+/, '');
-    if (/^(?:(?:mcp|model context protocol)(?: servers?| clients?| tools?| integrations?| connectors?)?|ai (?:agents?|assistants?|tools?)|llms?|apis?)$/.test(topic))
-      throw new Error('No signup credit spent. For prospecting, search for a concrete customer need or workflow, or skip the lookup if none is known.');
-  }
-}
+/** The same paid sample in the same run is one call, however often its command is run. Another search in that run is not. */
+const repeatKey = (runId: string, { tool, params, query, path }: Awaited<ReturnType<typeof callRequest>>) => createHash('sha256').update(JSON.stringify([runId, tool, params, query, path])).digest('hex');
 
 /** Reserve a private new file before submission; keep its payload off stdout by default. */
-export async function runInvocation(client: ToolClient, command: ExecutionCommand, options: ReturnType<typeof executionArguments>, context: ExecutionContext) {
+export async function runInvocation(client: ToolClient, command: ExecutionCommand, options: ReturnType<typeof executionArguments>, context: ExecutionContext, onLookup?: LookupFinished) {
   if (command === 'wait') process.stderr.write(`o11: wait is no longer needed. call returns the result, and status ID --wait picks up a running call.\n`);
   // A waited call re-attaches to the same call until it finishes. If the caller's shell kills it first, the progress
   // line names the call (o11 status ID --wait picks it up), and the key lets a rerun reuse it instead of paying again.
   const request = command === 'call' ? await callRequest(options.requestArguments) : undefined;
   // --run-max caps the whole run (settled charges plus holds), so the call names the run it belongs to.
-  if (options.runMaxMicros && context.runIdSupplied === false)
+  if (options.runMaxMicros && context.runIdSupplied === false && !options.setupSample)
     process.stderr.write(`o11: --run-max caps run ${client.runId}, which only this call uses. Pass --run-id ${client.runId} (or export O11_RUN_ID) on later calls to share the maximum.\n`);
-  if (options.setupSample && context.runIdSupplied === false) throw new Error('Use one explicit --run-id for the setup sample and any recovery');
-  if (options.signupGift && request?.maxCostMicros !== options.runMaxMicros)
+  const gift = request && options.signupGift && !options.runMaxMicros ? await (await import('./setup-lookup.js')).giftLookup(client, request, options.setupSample!.intent, context.profile) : undefined;
+  const runMaxMicros = gift?.runMaxMicros ?? options.runMaxMicros, runId = gift?.runId ?? client.runId;
+  if (options.signupGift && !gift && request?.maxCostMicros !== runMaxMicros)
     throw new Error('Set --max-cost-micros and --run-max to the same signup gift quote');
-  if (request && options.signupGift && (options.setupSample?.intent === 'companies' || options.setupSample?.intent === 'contacts'))
-    checkGiftProspecting(request);
-  const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? (options.setupSample ? client.runId : crypto.randomUUID()),
+  const keyed = request && { ...request, idempotencyKey: request.idempotencyKey ?? (options.signupGift ? runId : options.setupSample && options.runMaxMicros && context.runIdSupplied ? repeatKey(runId, request) : crypto.randomUUID()),
+    ...(gift ? { maxCostMicros: gift.micros } : {}),
     ...(options.setupSample ? { setupSample: { ...options.setupSample,
       ...(options.signupGift ? { signupGift: true as const } : {}),
       ...(options.sharedIntent && client.origin === productionWalletOrigin && !telemetryHeaders().DNT ? { sharedIntent: options.sharedIntent } : {}),
     } } : {}),
     ...(options.hit === undefined ? {} : { hit: options.hit }),
-    ...(options.runMaxMicros ? { runMaxMicros: options.runMaxMicros, runId: client.runId } : {}) };
+    ...(runMaxMicros ? { runMaxMicros, runId } : {}) };
   const reservation = options.output ? await reserveOutputFile(options.output, options.overwrite) : undefined;
   const output = reservation?.handle;
   let saved = false, closed = false;
-  const progress = keyed && options.timeoutMs ? callProgress(keyed.tool, client.runId, keyed.idempotencyKey) : undefined;
+  const progress = keyed && options.timeoutMs ? callProgress(keyed.tool, runId, keyed.idempotencyKey) : undefined;
   try {
     const started = Date.now();
     // A waited call streams its progress and result. The CLI reads a call itself if it is still running after that
@@ -308,6 +307,7 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
         }
       }
     }
+    if ((request ? options.setupSample : command === 'status') && receipt?.state === 'succeeded' && settled(receipt)) await onLookup?.(request, receipt);
     const shortId = receipt?.shortId ?? original?.shortId;
     const reference = { id: receipt?.id ?? id, cardId: receipt?.cardId ?? original?.cardId, runId: receipt?.runId ?? original?.runId };
     // A held call resumes only after a person approves it, so its resume command is not an immediate next step.
@@ -348,6 +348,11 @@ export async function runInvocation(client: ToolClient, command: ExecutionComman
       }
       const page = resultPage(receipt.result, options.page);
       return { result: { ...info, resultPage: page }, exitCode: 'error' in page ? 2 : exitCode };
+    }
+    if (options.brief && receipt?.state === 'succeeded' && settled(receipt)) {
+      const { briefRows } = await import('./setup-lookup.js'), rows = briefRows(receipt.result);
+      if (rows.length) return { result: { ...(shortId ? { shortId } : {}), ...lead, id: reference.id, state: receipt.state, billedMicros: receipt.billedMicros, ...callNotices(receipt), rows,
+        more: `Every field: ${cliRecoveryCommand(['status', reference.id], context.invocation)}` }, exitCode };
     }
     // A large result goes to a new file, including --detailed, so one read of stdout stays valid JSON.
     if (!options.output && receipt && settled(receipt) && receipt.result != null) {

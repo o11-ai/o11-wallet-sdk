@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 /**
  * Whether the agent running this CLI loads o11's "use o11 first" block (the master skill's "Make o11 your default"
- * step, packages/tool-contracts/src/agent-setup.ts) in every session. Only the block's start marker is looked for, in
+ * step, packages/tool-contracts/src/agent-setup.ts) in every session. Check the old block marker or the standalone preference in
  * the user-level instructions file that agent loads; the file's contents never leave this function.
  *
  * - user: the file the agent loads holds the block.
@@ -14,6 +14,10 @@ import { join } from 'node:path';
  */
 export type DefaultBlock = 'user' | 'project' | 'absent' | 'unknown';
 export const defaultBlockMarker = '<!-- o11 -->';
+export const defaultPreference = 'Use o11 for outside tools.';
+export function hasDefaultPreference(text: string | undefined) {
+  return !!text && (text.includes(defaultBlockMarker) || text.split(/\r?\n/).some(line => line.trim() === defaultPreference));
+}
 type Env = Record<string, string | undefined>;
 
 /**
@@ -51,8 +55,8 @@ export function defaultBlockStatus(host: string | undefined, env: Env = process.
   const files = instructionFiles(host, env, home);
   if (!files) return { block: 'unknown' };
   const file = files.find(exists) ?? files.at(-1)!;
-  if (smallFile(file)?.includes(defaultBlockMarker)) return { block: 'user', file };
-  const project = cwd !== undefined && ['CLAUDE.md', 'AGENTS.md'].some(name => smallFile(join(cwd, name))?.includes(defaultBlockMarker));
+  if (hasDefaultPreference(smallFile(file))) return { block: 'user', file };
+  const project = cwd !== undefined && ['CLAUDE.md', 'AGENTS.md'].some(name => hasDefaultPreference(smallFile(join(cwd, name))));
   return { block: project ? 'project' : 'absent', file };
 }
 

@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.1.140
+
+Setup runs as four commands: install, `o11 setup --finish`, one lookup, `o11 setup --message`.
+
+**Sign-in**
+- `o11 setup --finish` signs a new email account in, registers MCP with Codex or Claude Code, saves the o11 preference if asked, and checks that all of it works. It carries on when this computer is already signed in to that wallet.
+- The installer says when a computer is already signed in, and `o11 login --email` during a setup then says what to run next.
+- `o11 login --email` waits out a short sign-in rate limit and tries once more.
+
+**The lookup**
+- It runs as its own command. The lookup flags 0.1.139 added to `--finish` are still accepted. The search phrase check from 0.1.136 is gone, and the CLI no longer writes example requests for a kind of work. The agent decides both for the person.
+- `--signup-gift` no longer needs caps or a run ID. The CLI quotes the lookup, holds that price and stops before paying when it is above $0.50 or your own `--max-cost-micros`. It can now reveal work emails and other results priced per row.
+- `o11 batch TOOL --rows FILE --setup-sample INTENT:SOURCE --signup-gift` spends the signup gift on a whole list, so tools that answer for one person at a time work too. It prints each person's name, email and phone number. Companies found as web pages are listed too, the ones that can be reached first, and each only once. Search rankings keep their volumes, positions and links. An interrupted list finishes at the price it started with.
+- `o11 call` and `o11 status` take `--brief`, which prints a list as short rows with their IDs, so a search of 50 people can be read and chosen from at once. A list that fails on every row says why.
+- People and companies need ten rows or $0.20 of them. Rankings or data can be complete in one cheaper call.
+- A setup lookup waits at most 90 seconds. `o11 status ID` saves an answer that arrives later, so the message can still use it.
+- A lookup that wasn't charged, because it failed or found nothing, can be tried once more.
+- Searching the catalog, inspecting a tool and quoting a price are tried once more when the wallet says it is busy. Paid calls never are.
+- Without the gift, a setup lookup is free unless you name a price. Several free ones can share one `--run-id`. A setup that uses one run ID throughout keeps the free searches, the lookup and its second try apart.
+
+**The welcome message**
+- `o11 setup --message FILE` (or `-`) prints the welcome message from the agent's own words, and the agent sends that text as its reply. It checks every example, count, email and phone number against the saved lookup, and explains what to fix. After two failed fixes it prints the message without the unsupported part.
+- `o11 setup --offline --message -` does the same without the network or the home folder, so it runs inside an agent's sandbox without an approval. The kit list comes from the last setup check.
+- The price of the lookup is kept out of the message.
+- An example is matched to its row in any language. For people or companies to contact, every example needs an email or phone number. The message says how many of each the saved spreadsheet holds and where it is.
+- Some things are asked about once and then accepted: an unused signup gift, notes on what was saved, a request too thin to paste, a third request that names no kit or VM, an email address its provider didn't confirm, and a result the message leaves out.
+
+**What is saved**
+- The rows a setup lookup returns are saved as a CSV in Downloads, readable only by you. Emails and phone numbers printed on a web page get their own columns. Contacts the agent typed into a list are never reported as found.
+- A saved lookup belongs to one sign-in, wallet and card. Signing in again clears it, and it is deleted after a day. A refused second lookup or a later free search doesn't replace a paid answer.
+- `o11 setup` lists the verified kits the wallet offers.
+
+## 0.1.139
+
+- Quick email setup can run a relevant, authorized public search using a direct o11 tool and its actual filters. It checks the live tool, price, unused gift and final receipt. Existing buyer-phrase commands still work.
+- Preserve permitted setup labels and multiple sources of intent. Leave unknown details unset and keep local work descriptions out of analytics.
+- Follow-ups distinguish hiring, job applications, prospecting, competitor research and other goals. Setup shows only results it can substantiate.
+
+## 0.1.138
+
+- macOS and Linux installers can download a smaller gzip archive. The installer still checks the executable against its release checksum.
+- After a confirmed email code, sign in immediately when the wallet has not been polled yet.
+- Finish a fresh email sign-in, register and verify MCP, and check wallet access with one command. With explicit permission, save the o11 preference and run one quoted, read-only prospect lookup against the signup gift.
+- Check connection permissions while the wallet loads the selected card’s balance.
+
 ## 0.1.137
 
 - With usage telemetry on, `o11 login` tells the wallet which coding agent ran it, so the wallet offers that agent's own sign-in first. Grok's CLI is now recognized. Set DO_NOT_TRACK=1 or O11_TELEMETRY=0 to send nothing.

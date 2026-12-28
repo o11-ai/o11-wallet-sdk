@@ -70,6 +70,7 @@ export const quoteRouteSchema = z.looseObject({
 });
 export type QuoteRoute = z.infer<typeof quoteRouteSchema>;
 
+const catalogReads = new Set(["find_tools", "discover", "providers", "inspect", "quote"]);
 /** hit: what counts as a hit for this call (a field path, a condition, or a list). The receipt then carries `hit`. */
 export type ToolCallOptions = z.input<typeof publicOperationSchemas.call> & { hit?: HitRule };
 export type HitVerdict = ReturnType<typeof callHit>;
@@ -187,6 +188,12 @@ export class ToolClient {
         response = await send();
       }
     }
+    // A busy wallet refuses a catalog read before doing anything and says when to come back. Waiting here once saves an agent a whole turn.
+    const busyFor = response.status === 503 && catalogReads.has(operation) ? retryAfterMilliseconds(response.headers.get("retry-after")) : undefined;
+    if (busyFor !== undefined && busyFor <= 5000) {
+      await new Promise(resolve => setTimeout(resolve, busyFor));
+      if (!signal.aborted) { await response.body?.cancel(); response = await send(); }
+    }
     const requestId = response.headers.get("x-request-id");
     noteWalletResponse(response.status, requestId, clientCallId);
     let result: unknown;
@@ -218,12 +225,13 @@ export class ToolClient {
     if (!response.ok) throw new ToolClientError(response.status, await response.json().catch(() => ({ error: 'UNAVAILABLE' })));
     return response;
   }
-  async doctor(observation?: SetupObservation) {
+  async doctor(observation?: SetupObservation, onCardSelected?: (cardId: string) => void) {
     const cards = await this.cards(undefined, observation);
     if (!cards.items.length) return { connected: true as const, cards, ready: false, message: "Saved access works, but no cards are available. Create or approve a card in your wallet." };
     const cardId = this.options.cardId ?? (cards.items.length === 1 ? cards.items[0]!.id : undefined);
     if (!cardId) return { connected: true as const, cards, chooseCard: true as const };
     const selected = this.withCard(cardId);
+    onCardSelected?.(cardId);
     try {
       const balance = await selected.balance();
       const checked = { connected: true as const, cards, cardId, balance };

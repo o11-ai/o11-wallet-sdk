@@ -190,7 +190,7 @@ export const publicOperationSchemas = {
     runId: z.uuid().optional(),
     runMaxMicros: runMaxSchema,
     setupSample: z.strictObject({
-      signupGift: z.literal(true).optional().describe("Only with explicit permission for one fixed-price $0.20–$0.50 read from an untouched signup gift. Set both caps to the quote."),
+      signupGift: z.literal(true).optional().describe("Only with explicit permission for one lookup of up to $0.50 from an untouched signup gift. Every call of it shares one runId and one runMaxMicros, and has its own idempotencyKey and maxCostMicros."),
       intent: z.enum(sampleIntents), sources: z.array(z.enum(sampleSources)).min(1).max(sampleSources.length),
       sharedIntent: z.string().max(INTENT_MAX_LENGTH).optional().describe(setupGoalHelp),
     }).optional().describe("Only for the approved first setup sample."),

@@ -5,11 +5,12 @@
  */
 export const minimumCliVersion = "0.1.33";
 /**
- * The oldest CLI the setup skill and the Ostack skills accept: 0.1.64 added `providers`, `first` and `call --hit`,
- * which they teach. Not an API gate: the skill tells the agent to update an older CLI.
+ * The oldest CLI the setup skill accepts: 0.1.140 added `setup --message`, which prints the first message. Not an API
+ * gate: the skill tells the agent to update an older CLI, so publish that CLI before the skill.
  */
-export const skillMinimumCliVersion = "0.1.64";
-export const ostackMinimumCliVersion = skillMinimumCliVersion;
+export const skillMinimumCliVersion = "0.1.140";
+/** The Ostack skills need `providers`, `first` and `call --hit`, added in 0.1.64. */
+export const ostackMinimumCliVersion = "0.1.64";
 export const cliVersionHeader = "x-o11-cli-version";
 
 /** Optional, single-command task summary. Keep the same constraints at both ends of the wire. */
