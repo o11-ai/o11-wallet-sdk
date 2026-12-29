@@ -1,6 +1,6 @@
 {
   "name": "@o11/seller",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sell on o11 from your own backend: check each O11-Buyer-Pass, answer price, buy, check, update and end, and test your seller.",
   "keywords": [
     "o11",
@@ -54,6 +54,6 @@
   },
   "dependencies": {
     "jose": "6.2.12",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   }
 }

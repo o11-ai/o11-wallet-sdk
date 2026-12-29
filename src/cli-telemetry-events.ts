@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CallStreamError } from "./call-stream.js";
 import { SandboxRequestError, ToolCallError, ToolClientError, TopUpRequestError } from "./client-errors.js";
+import { UnknownCommandError } from "./cli-command-names.js";
 import { purchaseActions, PurchaseRequestError } from "./cli-purchases.js";
 import { InvocationWaitTimeoutError } from "./invocation-wait.js";
 import { TokenNotRenewableError } from "./token-provider.js";
@@ -103,8 +104,10 @@ export function classifyError(error: unknown, phase: "parse" | "run", command?: 
   return command && isReportCommand(command) && !("error_code" in classified)
     ? { ...classified, error_code: reportCodeForClass(classified.error_class) } : classified;
 }
+const unknownCommandFailure: { error_class: CliErrorClass; error_code: string } = { error_class: "validation", error_code: "UNKNOWN_COMMAND" };
 function classifyCause(error: unknown, phase: "parse" | "run") {
   const cause = walletError(error);
+  if (cause instanceof UnknownCommandError) return unknownCommandFailure;
   if (cause instanceof ToolClientError || cause instanceof CallStreamError && cause.status !== undefined) {
     const status = cause instanceof ToolClientError ? cause.status : cause.status!;
     const code = errorCode(cause instanceof ToolClientError ? cause.response : cause.body);

@@ -39,7 +39,7 @@ export async function readConfig(profile?: string, options: { refresh?: boolean 
     return schema.parse({ baseUrl: process.env.O11_TOOLS_URL, apiKey: process.env.O11_API_KEY, customer: process.env.O11_CUSTOMER || undefined });
   const file = path(profile);
   const stat = await regularFile(file);
-  if (!stat) throw new NotLoggedInError("Run o11 login --server URL, or set O11_TOOLS_URL and O11_API_KEY");
+  if (!stat) throw new NotLoggedInError("Not signed in yet. Run o11 login --email EMAIL, then this command again. Have an API key? Set O11_TOOLS_URL and O11_API_KEY.");
   if (process.platform !== "win32" && (stat.mode & 0o077) !== 0)
     throw new Error("The saved wallet key must be owner-only. Set access.json permissions to 600 before continuing");
   const saved = schema.parse(JSON.parse(await readFile(file, "utf8")));

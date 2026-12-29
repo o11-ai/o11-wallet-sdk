@@ -32,7 +32,8 @@ import { invocationHistoryInputSchema, invocationShortIdSchema } from './contrac
 import { executionArguments, historyCursor, historyTotals, invocationFollowup, sinceTimestamp } from './cli-execution.js';
 import { executeInvocation } from './cli-invocation.js';
 import { presentLargeResult } from './cli-result-file.js';
-import { commandHelp, commandSynopsis, compactInspection, inspectArguments, isWalletCommand, unknownCommand } from './cli-help.js';
+import { commandHelp, commandSynopsis, compactInspection, inspectArguments, isWalletCommand } from './cli-help.js';
+import { commandFor, UnknownCommandError } from './cli-command-names.js';
 import { executeQuote, quoteArguments } from './cli-call.js';
 import { resourceArguments, resourceCommand } from './cli-resources.js';
 import { accountsArguments, connectionsArguments, noConnectionsHint, runAccounts } from './cli-wallet.js';
@@ -220,7 +221,7 @@ function validateArguments() {
   } else if (command === 'search') {
     searchArguments(args);
   } else if (command?.startsWith('-')) {
-    throw new Error(unknownCommand(program, command));
+    throw new UnknownCommandError(program, command);
   }
 }
 const historyLimitMax = invocationHistoryInputSchema.shape.limit.unwrap().maxValue ?? 25;
@@ -511,9 +512,11 @@ try {
   const values = process.argv.slice(2);
   const selected: string[] = [];
   let profileFlag = false;
-  let hasIntent = false;
+  let hasIntent = false, leadingJson = false;
   for (let index = 0; index < values.length; index++) {
     if (values[index] === "--") { selected.push(...values.slice(index)); break; }
+    // `o11 --json cards` means `o11 cards --json`.
+    if ((values[index] === '--json' || values[index] === '-j') && selected.length === 0) { leadingJson = true; continue; }
     if (values[index] === '--card' && selected.length === 0) {
       if (cardId) throw new Error('Supply --card once with a UUID');
       cardId = uuidFlag('--card', values[++index]);
@@ -543,9 +546,10 @@ try {
   [command, ...args] = selected;
   const delimiterAt = args.indexOf('--');
   const beforeArgs = delimiterAt < 0 ? args : args.slice(0, delimiterAt);
-  jsonOutput = beforeArgs.includes('-j') || beforeArgs.includes('--json');
+  jsonOutput = leadingJson || beforeArgs.includes('-j') || beforeArgs.includes('--json');
   args = [...beforeArgs.filter(value => value !== '-j' && value !== '--json'), ...(delimiterAt < 0 ? [] : args.slice(delimiterAt))];
   if (command === 'wallet') [command, ...args] = args;
+  if (command) command = commandFor(command);
   telemetry.command(command, args);
   ({ args, dryRun } = takeDryRun(command, args));
   // `o11 kit` is the same command as `o11 ostack`, which keeps working for saved prompts and schedules.
@@ -569,8 +573,8 @@ try {
     args.push('--card', cardId);
   }
   const rootHelp = !command || ['help', '--help', '-h'].includes(command);
-  const helpTarget = command === 'help' ? args.find(value => !value.startsWith('-')) : rootHelp ? undefined : command;
-  if (helpTarget && !isWalletCommand(helpTarget)) throw new Error(unknownCommand(program, helpTarget));
+  const helpTarget = command === 'help' ? args.filter(value => !value.startsWith('-')).map(commandFor)[0] : rootHelp ? undefined : command;
+  if (helpTarget && !isWalletCommand(helpTarget)) throw new UnknownCommandError(program, helpTarget);
   // ostack prints its own help: `o11 ostack help`, `o11 ostack <command> --help`.
   const ownArgs = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
   const asksHelp = ownArgs.includes('--help') || ownArgs.includes('-h');
@@ -999,7 +1003,7 @@ try {
         result = await client.configureResource(value.id, value.autoRenew, value.maxPeriodChargeMicros, value.inboundInvocationLimitMicros);
         break;
       }
-      default: throw new Error(unknownCommand(program, command ?? ''));
+      default: throw new UnknownCommandError(program, command ?? '');
     }
     if (!alreadyPrinted) print(result, args.includes('--detailed'));
   }

@@ -342,22 +342,14 @@ ${inputFlags.split('\n')[0]!.replace('--query KEY=VALUE, ', '')}\n${inputFlags.s
   Status exits 0 for confirmed credit, 2 while pending and 1 for a failure or reversal.`,
 };
 
-export function isWalletCommand(value: string): value is keyof typeof commands {
+export type WalletCommand = keyof typeof commands;
+export const walletCommands = Object.keys(commands).filter(isWalletCommand);
+export function isWalletCommand(value: string): value is WalletCommand {
   return Object.hasOwn(commands, value);
 }
 
 export function commandSynopsis(program: string, command: string) {
   return isWalletCommand(command) ? `${program} ${command} ${commands[command][0]}`.trimEnd() : `${program} COMMAND`;
-}
-
-export function unknownCommand(program: string, value: string) {
-  if (value.startsWith('-'))
-    return `Unknown command "${value}". Put flags after the command, for example ${program} history --limit 25. Run ${program} history --help.`;
-  if (!/^[a-z0-9_-]{1,40}$/i.test(value)) return `Unknown command. Run ${program} --help.`;
-  const alternatives = Object.keys(commands).filter(name => name !== 'wait' && name.startsWith(value.toLowerCase()));
-  const suggestion = value === 'list' || value === 'ls' || value === 'find' ? 'discover' : value === 'run' ? 'call'
-    : alternatives.length === 1 ? alternatives[0] : undefined;
-  return `Unknown command "${value}". ${suggestion ? `Try ${program} ${suggestion}.` : `Run ${program} --help.`}`;
 }
 
 export function commandHelp(program: string, command: string | undefined, args: string[]): string {

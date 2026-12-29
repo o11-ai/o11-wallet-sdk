@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.145
+
+- Added `o11 kit show <kit> [path]` to read an added kit's guide, its file list or one file.
+- Common names for a command now run it, such as `o11 find`, `o11 run`, `o11 kits` and `o11 get_invocation`. Other unknown commands name the closest one, and `o11 --json COMMAND` works.
+- A command that needs a sign-in now says how to sign in.
+
 ## 0.1.144
 
 - The link for raising a shared budget opens the budget list in the wallet, where it moved from Billing.

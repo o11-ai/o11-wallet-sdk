@@ -354,11 +354,15 @@ export async function kitCommand(argv: string[], wallet: Requester, onFailure?: 
       process.stdout.write(`${JSON.stringify(error.details, null, 2)}\n`);
       return 0;
     }
-    const body = error instanceof OstackError
-      ? { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) }
-      : { code: 'internal_error', message: error instanceof Error ? error.message : String(error) };
-    process.stderr.write(`${JSON.stringify({ error: body }, null, 2)}\n`);
-    onFailure?.(body.code);
-    return 1;
+    return printKitFailure(error, onFailure);
   }
+}
+
+export function printKitFailure(error: unknown, onFailure?: (code: string) => void): number {
+  const body = error instanceof OstackError
+    ? { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) }
+    : { code: 'internal_error', message: error instanceof Error ? error.message : String(error) };
+  process.stderr.write(`${JSON.stringify({ error: body }, null, 2)}\n`);
+  onFailure?.(body.code);
+  return 1;
 }

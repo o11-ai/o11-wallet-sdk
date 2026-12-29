@@ -188,6 +188,8 @@ const dryRunCommands = new Set(['files write', 'files delete', 'settings set', '
 export async function ostackCommand(args: string[], profile: string | undefined, onFailure?: (code: string) => void, dryRun = false): Promise<number> {
   const { isKitCommand, kitCommand, KIT_COMMAND_HELP } = await import('./cli-kit-actions.js');
   if (isKitCommand(args)) return kitCommand(args, walletRequester(profile, dryRun), onFailure);
+  const { isKitShow, kitShowCommand, KIT_SHOW_HELP } = await import('./cli-kit-show.js');
+  if (isKitShow(args) && !dryRun) return kitShowCommand(args, () => walletRemote(profile).installedKits!(), onFailure);
   if (dryRun && !dryRunCommands.has(args.slice(0, 2).join(' '))) {
     process.stderr.write(`${JSON.stringify({ error: { code: 'unknown_flag', message: `o11 kit ${args.slice(0, 2).join(' ')} does not take --dry-run. Nothing was changed.`, details: { commands: [...dryRunCommands] } } }, null, 2)}\n`);
     onFailure?.('unknown_flag');
@@ -196,6 +198,6 @@ export async function ostackCommand(args: string[], profile: string | undefined,
   const code = await runOstack(args, walletRemote(profile, dryRun), onFailure);
   // `o11 kit help` lists the kit commands after ostack's own.
   if (args.length === 0 || (args.length === 1 && args[0] === 'help'))
-    process.stdout.write(`\nKits: find, add and publish kits (the MCP tool kit_manage runs the same actions)\n${KIT_COMMAND_HELP}\n`);
+    process.stdout.write(`\nKits: find, add and publish kits (the MCP tool kit_manage runs the same actions)\n${KIT_SHOW_HELP}\n${KIT_COMMAND_HELP}\n`);
   return code;
 }
