@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.144
+
+- The link for raising a shared budget opens the budget list in the wallet, where it moved from Billing.
+
 ## 0.1.143
 
 - In a sandbox with a read-only config folder, what setup's last command keeps for the next chat is no longer lost.

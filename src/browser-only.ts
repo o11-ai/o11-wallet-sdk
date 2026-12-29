@@ -29,7 +29,7 @@ export const browserOnlyActions = {
   'card-limits': { title: "Raise a card's limit or loosen its controls", why: 'An agent changes a card only within what the person already approved.', path: '/wallet', read: 'o11 cards',
     command: 'o11 billing request-increase USD' },
   allowances: { title: 'Create a shared allowance, raise or resume one, or choose who may use it', id: 'WALLET_ID',
-    why: 'These add spending or access, so a person decides. o11 billing lower-allowance lowers, pauses or closes one.', path: '/billing/limits?walletId={id}', index: '/billing/limits', read: 'o11 billing allowances' },
+    why: 'These add spending or access, so a person decides. o11 billing lower-allowance lowers, pauses or closes one.', path: '/wallet?walletId={id}&budgets=true', index: '/wallet?budgets=true', read: 'o11 billing allowances' },
   approvals: { title: 'Approve or refuse a call held for approval', why: 'The approval exists so a person decides, not the agent that asked.', path: '/wallet', read: 'o11 history --state awaiting_approval' },
   agents: { title: 'Resume, reopen or reassign an agent that holds cards', why: 'These give an agent spending or access back, so a person decides. o11 team pause-agent and close-agent stop one.', path: '/wallet', read: 'o11 team agents' },
   'sign-in': { title: 'Change the password, email or sign-in methods, or delete the account', why: 'o11 never changes how a person signs in for an agent.', path: '/forgot-password', read: 'o11 settings', command: 'o11 settings security' },
