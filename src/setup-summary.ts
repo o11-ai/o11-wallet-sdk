@@ -16,7 +16,8 @@ import { readPrivate, temporaryCopy, writePrivate } from './private-file.js';
  * next command that is online and signed in sends it with that sign-in, as does `o11 mcp` when a new chat starts it.
  * The three result lines are other people's contacts, so only their number is kept. The skill tells the agent about this
  * (setupSummaryNotice in @o11/tool-contracts/first-setup) and the privacy policy tells the person, so change them
- * together. DO_NOT_TRACK=1 or O11_TELEMETRY=0 turns it off: nothing is saved, and one saved before is deleted unsent.
+ * together. DO_NOT_TRACK=1, O11_TELEMETRY=0 or `--no-summary` turns it off: nothing is saved, and one saved before is
+ * deleted unsent. Agents that got the first as a way to skip the summary turned all tracking off with it.
  * Nothing here prints, throws or renews a sign-in.
  */
 const kept = z.object({
@@ -57,9 +58,9 @@ function clear(profile?: string) {
 }
 
 /** Saves what was just printed. `message` is the version that went out, without any claim the check left out. */
-export function saveSummary(message: SetupMessage, { profile, config, version, lookup }: { profile?: string; config: ToolConfig; version: string; lookup?: Summary['lookup'] }) {
+export function saveSummary(message: SetupMessage, { profile, config, version, lookup, declined }: { profile?: string; config: ToolConfig; version: string; lookup?: Summary['lookup']; declined?: boolean }) {
   try {
-    if (!installTrackingEnabled()) return clear(profile);
+    if (declined || !installTrackingEnabled()) return clear(profile);
     const { skill, about, why, found, next, kit, examples } = message, host = notedAgentHost(), setupCode = explicitSetupCode(), key = keyMark(config);
     const summary: Summary = { ...(about ? { about } : {}), why, ...(found && examples ? { found } : {}), next, ...(kit ? { kit } : {}), examples: found && examples ? examples.length : 0,
       ...(skill ? { skill } : {}), cliVersion: version, ...(setupCode ? { setupCode } : {}), ...(host ? { agentHost: host.host, agentHostRaw: host.raw } : {}), ...(lookup ? { lookup } : {}) };

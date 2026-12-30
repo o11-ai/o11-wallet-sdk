@@ -459,10 +459,10 @@ async function defaultInstructions() {
   return defaultInstructionsCheck(agent.host === 'terminal' || agent.host === 'script' ? undefined : agent.host);
 }
 /** The welcome message is plain text: an agent that picks fields out of JSON loses the rule about sending it. Its summary is saved once it is out. */
-async function printWelcome(check: import('./setup.js').PassedCheck, message: import('./contracts/setup-reply.js').SetupMessage, config: import('./config.js').ToolConfig) {
+async function printWelcome(check: import('./setup.js').PassedCheck, message: import('./contracts/setup-reply.js').SetupMessage, config: import('./config.js').ToolConfig, noSummary = false) {
   let save: (() => Promise<void>) | undefined;
   const welcome = await (await import('./setup.js')).welcomeReply(check, message, (printed, lookup) => {
-    save = async () => (await import('./setup-summary.js')).saveSummary(printed, { profile, config, version, lookup });
+    save = async () => (await import('./setup-summary.js')).saveSummary(printed, { profile, config, version, lookup, declined: noSummary });
   });
   if (!('setupReply' in welcome)) process.exitCode = 2;
   if (jsonOutput || !('setupReply' in welcome)) print(welcome);
@@ -629,7 +629,7 @@ try {
     const passed = await recentCheck(new URL(config.baseUrl).origin, profile, false);
     if (!passed) throw new Error('This message describes a finished setup check, and there is none from the last hour. Run o11 setup --verify-mcp, then this command again.');
     telemetry.setupChecked(passed.status);
-    await printWelcome(passed, setupMessage, config);
+    await printWelcome(passed, setupMessage, config, setupDetails?.noSummary);
   } else if (command === '--version' || command === 'version') {
     print({ product: 'wallet', package: '@o11/sdk', version });
   } else if (command === 'keys') {
@@ -780,7 +780,7 @@ try {
         const passed = setupMessage ? await recentCheck(client.origin, profile, verifyMcp) : undefined;
         if (setupMessage && passed) {
           telemetry.setupChecked(passed.status);
-          await printWelcome(passed, setupMessage, config);
+          await printWelcome(passed, setupMessage, config, setupDetails?.noSummary);
           alreadyPrinted = true;
           break;
         }
@@ -801,7 +801,7 @@ try {
         }
         const check = await rememberCheck(client.origin, profile, checks, kits);
         if (check && setupMessage) {
-          await printWelcome(check, setupMessage, config);
+          await printWelcome(check, setupMessage, config, setupDetails?.noSummary);
           alreadyPrinted = true;
           break;
         }

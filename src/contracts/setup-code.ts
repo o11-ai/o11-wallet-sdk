@@ -46,7 +46,7 @@ export function setupPrefix(code?: string, timed = true) {
 
 export function setupTimerFor(code?: string) {
   const env = setupPrefix(code);
-  return `For a new connection, inherit the user's analytics preferences. Never set or change DO_NOT_TRACK or O11_TELEMETRY yourself, except on the one command First setup names. If tracking is off or declined, skip timing and omit setup codes, labels and sample markers throughout, even when examples include them. Skip timing for working access, routine tasks or no shell.
+  return `For a new connection, inherit the user's analytics preferences. Never set or change DO_NOT_TRACK or O11_TELEMETRY yourself. If tracking is off or declined, skip timing and omit setup codes, labels and sample markers throughout, even when examples include them. Skip timing for working access, routine tasks or no shell.
 
 Read Unix seconds once (\`date +%s\` or PowerShell \`[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()\`). Use that same number in place of START on every login and the final check, even across guides, approvals and retries. ${env ? "" : "Prefix those commands with O11_SETUP_STARTED_AT=START. "}In PowerShell use $env: for the command and restore prior values afterward. Never save these variables.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.148
+
+- Setup keeps the person's own tracking choice when they turn down the first lookup.
+
 ## 0.1.147
 
 - An agent set up with the wallet's prompt now asks before it runs a first lookup, as it does with the shared prompt.

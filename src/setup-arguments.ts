@@ -27,13 +27,15 @@ export const setupLookupWaitMs = 90_000;
 export const setupUsage = 'Use setup [--verify-mcp] [--setup-labels LABELS] [--setup-goal SENTENCE], or setup --offline --message FILE|-';
 
 /** Malformed optional analytics must never interrupt a working setup. */
-export function setupArguments(args: string[]): { observation?: SetupObservation; message?: string; offline?: boolean } {
+export function setupArguments(args: string[]): { observation?: SetupObservation; message?: string; offline?: boolean; noSummary?: boolean } {
   const values: SetupObservation = {};
-  let bridge: string | undefined, message: string | undefined, offline = false;
+  let bridge: string | undefined, message: string | undefined, offline = false, noSummary = false;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]!, next = args[i + 1];
     if (!bridge && (flag === '--verify-mcp' || flag === '--skip-mcp')) bridge = flag;
     else if (flag === '--offline') offline = true;
+    // The person's no to the saved summary. A CLI without it refuses the command instead of saving one.
+    else if (flag === '--no-summary') noSummary = true;
     else if (flag === '--setup-goal' || flag === '--setup-labels') {
       if (next && !next.startsWith('--')) {
         values[flag === '--setup-goal' ? 'sharedIntent' : 'labels'] = next;
@@ -44,8 +46,8 @@ export function setupArguments(args: string[]): { observation?: SetupObservation
       i++;
     } else throw new Error(setupUsage);
   }
-  if (offline && !message) throw new Error(setupUsage);
-  return { observation: setupObservation(values), ...(message ? { message } : {}), ...(offline ? { offline } : {}) };
+  if ((offline || noSummary) && !message) throw new Error(setupUsage);
+  return { observation: setupObservation(values), ...(message ? { message } : {}), ...(offline ? { offline } : {}), ...(noSummary ? { noSummary } : {}) };
 }
 
 export function parseSetupMessage(text: string): SetupMessage {
