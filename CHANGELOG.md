@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.147
+
+- An agent set up with the wallet's prompt now asks before it runs a first lookup, as it does with the shared prompt.
+
 ## 0.1.146
 
 - The shared setup prompt is shorter, and the agent asks before it runs a first lookup.
