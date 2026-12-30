@@ -159,7 +159,8 @@ export class ToolClient {
       new URL(`/v1/${operation}`, this.baseUrl),
       {
         method: "POST",
-        redirect: "error",
+        // Cloudflare Workers refuse to send with redirect "error". "manual" returns the redirect unfollowed, as a failure.
+        redirect: "manual",
         signal,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -330,7 +331,7 @@ export class ToolClient {
   /** Provider keys for find_tools' provider filter, from the wallet's public catalog listing (no key needed). */
   async providers() {
     const response = await (this.options.fetch ?? fetch)(new URL("/api/catalog/providers", this.baseUrl), {
-      redirect: "error", signal: AbortSignal.timeout(Math.ceil(this.options.timeoutMs ?? 30_000)) });
+      redirect: "manual", signal: AbortSignal.timeout(Math.ceil(this.options.timeoutMs ?? 30_000)) });
     let result: unknown;
     try { result = await response.json(); } catch { result = { error: "INVALID_RESPONSE" }; }
     if (!response.ok) throw new ToolClientError(response.status, result);

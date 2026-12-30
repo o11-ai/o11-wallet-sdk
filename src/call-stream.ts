@@ -77,10 +77,11 @@ export async function streamCall(options: CallStreamOptions): Promise<{ invocati
     const headers = { ...await options.headers(), Accept: "text/event-stream, application/json;q=0.5" };
     let response: Response | undefined;
     try {
+      // Cloudflare Workers refuse to send with redirect "error". "manual" returns the redirect unfollowed, as a failure.
       response = invocationId
         ? await send(new URL(`/api/invocations/${encodeURIComponent(invocationId)}`, options.baseUrl),
-          { redirect: "error", headers: { ...headers, ...(lastId ? { "Last-Event-ID": lastId } : {}) }, signal: options.signal })
-        : await send(new URL("/v1/call", options.baseUrl), { redirect: "error", method: "POST", body: JSON.stringify(options.body), signal: options.signal,
+          { redirect: "manual", headers: { ...headers, ...(lastId ? { "Last-Event-ID": lastId } : {}) }, signal: options.signal })
+        : await send(new URL("/v1/call", options.baseUrl), { redirect: "manual", method: "POST", body: JSON.stringify(options.body), signal: options.signal,
           headers: { ...headers, "Content-Type": "application/json" } });
     } catch (error) {
       // A submit that never reached the server has no invocation to resume; the caller retries with the same idempotency key.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.146
+
+- The shared setup prompt is shorter, and the agent asks before it runs a first lookup.
+- A mistyped command such as `o11 kti` or `o11 walet` now names the closest one.
+- The SDK works inside Cloudflare Workers, which refused its requests before sending them.
+
 ## 0.1.145
 
 - Added `o11 kit show <kit> [path]` to read an added kit's guide, its file list or one file.

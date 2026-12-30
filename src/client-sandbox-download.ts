@@ -8,7 +8,7 @@ export async function sandboxRelayDownload(connection: RelayConnection, id: stri
   const url = new URL(`/v1/sandbox-relay/${encodeURIComponent(z.string().min(1).max(128).parse(id))}/download/`, connection.baseUrl);
   url.searchParams.set('path', z.string().min(1).max(4096).parse(path));
   let token = connection.tokenProvider ? await connection.tokenProvider.getAccessToken() : connection.apiKey!;
-  const send = () => (connection.fetch ?? fetch)(url, { redirect: 'error', signal, headers: {
+  const send = () => (connection.fetch ?? fetch)(url, { redirect: 'manual', signal, headers: {
     Authorization: `Bearer ${token}`, 'x-o11-run-id': connection.runId,
     ...(connection.cardId ? { 'x-o11-card-id': connection.cardId } : {}),
   } });
